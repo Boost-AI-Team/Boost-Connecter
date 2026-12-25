@@ -1,0 +1,7 @@
+boost-connecter
+Copyright 2026 DeepSeek Harness contributors
+
+The file src/qrcodegen.js is the QR Code generator library by Project Nayuki
+(https://www.nayuki.io/page/qr-code-generator-library), MIT licensed; its
+header is retained verbatim. It is used only on the Host to render pairing
+QR codes as SVG.

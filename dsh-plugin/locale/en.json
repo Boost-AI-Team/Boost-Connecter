@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Boost Connecter",
+    "description": "Pair an Android device on your trusted private LAN to view DSH sessions, send messages, approve tool calls and transfer workspace files. Plain HTTP only: do not forward ports or use public Wi-Fi.",
+    "detail": "docs/DETAIL.md"
+  }
+}
