@@ -199,6 +199,55 @@ window.__ModuleLoader__.load({
 .bc-root .bc-confirm{width:420px;max-width:calc(100vw - 36px);height:auto;max-height:none;padding:22px;gap:12px;overflow:visible}
 .bc-confirm-title{margin:0;font-size:16px;line-height:24px;font-weight:650}
 .bc-confirm-text{margin:0;font-size:12px;line-height:20px;color:var(--dsw-alias-label-secondary)}
+
+/* Boost Connecter — floating "send file to phone" window on the DSH main UI */
+.bc-fw{position:fixed;right:22px;bottom:22px;z-index:1100;display:flex;flex-direction:column;align-items:flex-end;max-width:calc(100vw - 24px);color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-sans,ui-sans-serif,system-ui,sans-serif);font-size:12px;line-height:1.5;text-align:left}
+.bc-fw *{box-sizing:border-box}
+.bc-fw-pill{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px 0 9px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-shadow-lv2);cursor:pointer;font:inherit;font-size:12px;font-weight:650;transition:border-color .14s,transform .14s}
+.bc-fw-pill:hover{border-color:var(--dsw-alias-brand-primary);transform:translateY(-1px)}
+.bc-fw-pill:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-2),0 0 0 4px var(--dsw-alias-brand-primary)}
+.bc-fw-pill-icon{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-layer-2)}
+.bc-fw-panel{width:338px;max-width:100%;max-height:calc(100vh - 40px);overflow:auto;display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:18px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 24%,var(--dsw-alias-border-l2));background:var(--dsw-alias-bg-layer-2);box-shadow:var(--dsw-shadow-lv3)}
+.bc-fw-head{display:flex;align-items:center;gap:9px}
+.bc-fw-head-icon{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--dsw-alias-brand-subtle);color:var(--dsw-alias-brand-primary)}
+.bc-fw-head-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.bc-fw-title{font-size:13px;font-weight:700;line-height:18px}
+.bc-fw-device{display:flex;align-items:center;gap:6px;min-width:0;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px}
+.bc-fw-device-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc-fw-device-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-label-secondary);opacity:.55}
+.bc-fw-device-dot[data-online="true"]{background:var(--dsw-alias-brand-primary);opacity:1}
+.bc-fw-device-select{flex:1;min-width:0;height:24px;padding:0 5px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px}
+.bc-fw-icon-btn{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:none;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:17px;line-height:1}
+.bc-fw-icon-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.bc-fw-icon-btn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-alias-brand-primary)}
+.bc-fw-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:128px;padding:14px 12px;border-radius:14px;border:1.5px dashed color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-1));text-align:center;transition:border-color .14s,background-color .14s}
+.bc-fw-drop[data-active="true"]{border-style:solid;border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-subtle);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,transparent)}
+.bc-fw-drop-icon{display:grid;place-items:center;width:34px;height:34px;margin-bottom:2px;border-radius:11px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-layer-2);transition:transform .14s}
+.bc-fw-drop[data-active="true"] .bc-fw-drop-icon{transform:translateY(-2px)}
+.bc-fw-drop-title{font-size:13px;font-weight:650;line-height:19px}
+.bc-fw-drop-sub{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}
+.bc-fw-choose{display:inline-flex;align-items:center;justify-content:center;height:30px;margin-top:7px;padding:0 16px;border:none;border-radius:9px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-layer-2);font:inherit;font-size:12px;font-weight:650;cursor:pointer}
+.bc-fw-choose:hover{opacity:.92}
+.bc-fw-choose:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-2),0 0 0 4px var(--dsw-alias-brand-primary)}
+.bc-fw-msg{margin:0;padding:7px 9px;border-radius:9px;background:var(--dsw-alias-danger-subtle);color:var(--dsw-alias-danger-primary);font-size:11px;line-height:16px}
+.bc-fw-list{display:flex;flex-direction:column;gap:6px;max-height:200px;overflow:auto;padding:0 2px;margin:0 -2px}
+.bc-fw-item{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 8px 8px 9px;border-radius:11px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
+.bc-fw-item[data-status="failed"]{border-color:color-mix(in srgb,var(--dsw-alias-danger-primary) 30%,var(--dsw-alias-border-l2))}
+.bc-fw-item-icon{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--dsw-alias-brand-subtle);color:var(--dsw-alias-brand-primary)}
+.bc-fw-item[data-status="failed"] .bc-fw-item-icon{background:var(--dsw-alias-danger-subtle);color:var(--dsw-alias-danger-primary)}
+.bc-fw-item-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.bc-fw-item-name{font-size:12px;font-weight:600;line-height:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc-fw-item-meta{font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc-fw-item[data-status="sent"] .bc-fw-item-meta{color:var(--dsw-alias-brand-primary)}
+.bc-fw-item[data-status="failed"] .bc-fw-item-meta{color:var(--dsw-alias-danger-primary);white-space:normal;overflow-wrap:anywhere}
+.bc-fw-item-action{flex:none;display:grid;place-items:center;width:24px;height:24px;padding:0;border:none;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:14px;line-height:1}
+.bc-fw-item-action:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.bc-fw-item-action:disabled{opacity:.4;cursor:default}
+.bc-fw-bar{height:3px;margin-top:2px;border-radius:999px;background:var(--dsw-alias-border-l2);overflow:hidden}
+.bc-fw-bar-fill{height:100%;border-radius:999px;background:var(--dsw-alias-brand-primary);transition:width .15s linear}
+.bc-fw-note{margin:0;font-size:10.5px;line-height:16px;color:var(--dsw-alias-label-secondary)}
+@media (max-width:560px){.bc-fw{right:12px;bottom:12px}.bc-fw-panel{width:300px}}
+@media (prefers-reduced-motion:reduce){.bc-fw *{transition:none!important}}
 `
 
     async function api(method, path, body) {
@@ -241,24 +290,54 @@ window.__ModuleLoader__.load({
           h('circle', { cx: 400, cy: 400, r: 78 }),
           h('path', { d: 'M 637.13 263.09 L 480.54 353.50 M 400 673.81 L 400 493 M 162.87 263.09 L 319.46 353.50' })))
     }
+    /* Icon glyphs are taken from Nature Design (D:\Nature-Design-1\icons\svg, 24x24 stroke set). */
+    function NatureIcon({ size = 18, paths, strokeWidth = 1.5 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', style: { display: 'block', flex: 'none' } },
+        paths.map((d, i) => h('path', { key: i, d })))
+    }
     function PhoneIcon({ size = 20 }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', style: { display: 'block', flex: 'none' } },
-        h('path', { d: 'M10 3.4 H14 A2.4 2.4 0 0 1 16.4 5.8 V18.2 A2.4 2.4 0 0 1 14 20.6 H10 A2.4 2.4 0 0 1 7.6 18.2 V5.8 A2.4 2.4 0 0 1 10 3.4 Z' }),
-        h('path', { d: 'M11.2 17.8 L12.8 17.8' }))
+      return h(NatureIcon, { size, paths: [
+        'M10 3.4 H14 A2.4 2.4 0 0 1 16.4 5.8 V18.2 A2.4 2.4 0 0 1 14 20.6 H10 A2.4 2.4 0 0 1 7.6 18.2 V5.8 A2.4 2.4 0 0 1 10 3.4 Z',
+        'M11.2 17.8 L12.8 17.8',
+      ] })
     }
     function PcIcon({ size = 20 }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', style: { display: 'block', flex: 'none' } },
-        h('path', { d: 'M5.1 5.4 H18.9 A1.7 1.7 0 0 1 20.6 7.1 V15.3 A1.7 1.7 0 0 1 18.9 17 H5.1 A1.7 1.7 0 0 1 3.4 15.3 V7.1 A1.7 1.7 0 0 1 5.1 5.4 Z' }),
-        h('path', { d: 'M12 17 L12 19.6' }),
-        h('path', { d: 'M8.6 19.6 L15.4 19.6' }))
+      return h(NatureIcon, { size, paths: [
+        'M5.1 4.6 H18.9 A1.7 1.7 0 0 1 20.6 6.3 V13.9 A1.7 1.7 0 0 1 18.9 15.6 H5.1 A1.7 1.7 0 0 1 3.4 13.9 V6.3 A1.7 1.7 0 0 1 5.1 4.6 Z',
+        'M12 15.6 L12 19.4', 'M8.4 19.4 L15.6 19.4',
+      ] })
     }
     function PlusIcon({ size = 14 }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', 'aria-hidden': 'true', style: { display: 'block' } },
-        h('path', { d: 'M8 3.2v9.6M3.2 8h9.6' }))
+      return h(NatureIcon, { size, paths: ['M12 5.2 L12 18.8', 'M5.2 12 L18.8 12'] })
     }
     function RefreshIcon({ size = 13 }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', style: { display: 'block' } },
-        h('path', { d: 'M13 6.2A5.2 5.2 0 1 0 13 9.8M13 2.8v3.6H9.4' }))
+      return h(NatureIcon, { size, paths: ['M14.53 5.05 A7.4 7.4 0 1 1 9.47 5.05', 'M10.05 6.65 L12.5 3.96 L8.89 3.45'] })
+    }
+    function UploadIcon({ size = 19 }) {
+      return h(NatureIcon, { size, strokeWidth: 1.7, paths: [
+        'M12 15.4 L12 4.6', 'M7.6 8.8 L12 4.4 L16.4 8.8',
+        'M4.6 16.2 V18.4 A2.2 2.2 0 0 0 6.8 20.6 H17.2 A2.2 2.2 0 0 0 19.4 18.4 V16.2',
+      ] })
+    }
+    function FileIcon({ size = 14 }) {
+      return h(NatureIcon, { size, paths: [
+        'M6.6 3.4 H14.1 L19.6 8.9 V18.4 A2.2 2.2 0 0 1 17.4 20.6 H6.6 A2.2 2.2 0 0 1 4.4 18.4 V5.6 A2.2 2.2 0 0 1 6.6 3.4 Z',
+        'M14.1 3.4 V8.9 H19.6',
+      ] })
+    }
+    function FolderIcon({ size = 15, open = false }) {
+      return h(NatureIcon, { size, paths: open ? [
+        'M3.4 6.8 A2.2 2.2 0 0 1 5.6 4.6 H9.2 L11.2 6.8 H18.4 A2.2 2.2 0 0 1 20.6 9 V10.6',
+        'M4.8 18.2 L7.9 12.9 A2 2 0 0 1 9.6 11.9 H19.4 A1.4 1.4 0 0 1 20.7 13.9 L18.8 18.2 A2 2 0 0 1 17 19.4 H6.6 A1.8 1.8 0 0 1 4.8 18.2 Z',
+      ] : [
+        'M3.4 8.4 V6.8 A2.2 2.2 0 0 1 5.6 4.6 H9.2 L11.2 6.8 H18.4 A2.2 2.2 0 0 1 20.6 9 V17.2 A2.2 2.2 0 0 1 18.4 19.4 H5.6 A2.2 2.2 0 0 1 3.4 17.2 Z',
+      ] })
+    }
+    function BellIcon({ size = 16 }) {
+      return h(NatureIcon, { size, paths: [
+        'M18.2 9.8 A6.2 6.2 0 0 0 5.8 9.8 C5.8 13.2 4.8 15.2 4.2 16.6 H19.8 C19.2 15.2 18.2 13.2 18.2 9.8 Z',
+        'M3.4 11.4 A8.4 8.4 0 0 1 5.6 5.2', 'M20.6 11.4 A8.4 8.4 0 0 0 18.4 5.2',
+      ] })
     }
 
     function Entry() {
@@ -691,6 +770,8 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState('')
       const [sent, setSent] = useState(null)
+      const [devices, setDevices] = useState([])
+      const [deviceId, setDeviceId] = useState('')
       const load = useCallback(async (rid, p) => {
         if (!rid) return
         try {
@@ -709,13 +790,22 @@ window.__ModuleLoader__.load({
             setRoots(list)
             if (list[0]) { setRootId(list[0].rootId); void load(list[0].rootId, '') }
           } catch (e) { if (alive) setError(e.message) }
+          try {
+            const d = await api('GET', '/devices?includeRevoked=true')
+            if (!alive) return
+            const active = (Array.isArray(d.devices) ? d.devices : []).filter(x => x.revokedAt === null)
+            setDevices(active)
+            setDeviceId(prev => active.some(x => x.deviceId === prev) ? prev : ((active.find(x => x.connected === true) || active[0])?.deviceId || ''))
+          } catch (e) { if (alive) setError(e.message) }
         })()
         return () => { alive = false }
       }, [load])
       async function send(entry) {
-        setBusy(true); setError(''); setSent(null)
+        setSent(null)
+        if (!deviceId) { setError('请先选择要发送到的手机（还没有配对设备时请先添加设备）。'); return }
+        setBusy(true); setError('')
         try {
-          const r = await api('POST', '/file-offer/send', { rootId, path: entry.path })
+          const r = await api('POST', '/file-offer/send', { rootId, path: entry.path, deviceId })
           setSent(r.offer)
         } catch (e) { setError(e.message) }
         finally { setBusy(false) }
@@ -729,6 +819,13 @@ window.__ModuleLoader__.load({
           sent ? h('span', { className: 'bc-badge' }, '已发送接收申请') : null),
         error ? h('p', { className: 'bc-error', role: 'alert' }, error) : null,
         h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+          devices.length === 0
+            ? h('span', { className: 'bc-note' }, '还没有配对的手机，请先在“设备”页添加设备，再选择要发送到的手机。')
+            : h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+              h('span', { className: 'bc-note' }, '发送到'),
+              h('select', { className: 'bc-select', value: deviceId, 'aria-label': '选择要发送到的手机', onChange: e => { setDeviceId(e.target.value); setSent(null) } },
+                devices.map(d => h('option', { key: d.tokenId, value: d.deviceId }, d.name + (d.connected ? '（在线）' : '（离线）')))))),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
           h('select', { className: 'bc-select', value: rootId, onChange: e => {
             const rid = e.target.value; setRootId(rid); setDir(''); setSent(null); void load(rid, '')
           } },
@@ -740,13 +837,388 @@ window.__ModuleLoader__.load({
         h('div', { style: { maxHeight: 260, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 4 } },
           entries.length === 0 ? h('div', { className: 'bc-empty', style: { padding: 12 } }, '这个目录没有可发送的文件') :
             entries.map(entry => h('div', { key: entry.path, style: { display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0' } },
-              h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (entry.type === 'dir' ? '📁 ' : '📄 ') + entry.name),
+              h('span', { style: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 7, color: entry.type === 'dir' ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-secondary)' } },
+                entry.type === 'dir' ? h(FolderIcon, { size: 15, open: true }) : h(FileIcon, { size: 15 }),
+                h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--dsw-alias-label-primary)' } }, entry.name)),
               entry.type === 'dir'
                 ? h('button', { type: 'button', className: 'bc-btn bc-btn-small', disabled: busy, onClick: () => {
                     setDir(entry.path); setSent(null); void load(rootId, entry.path)
                   } }, '打开')
-                : h('button', { type: 'button', className: 'bc-btn bc-btn-small bc-btn-primary', disabled: busy || !rootId, onClick: () => { void send(entry) } }, '发送到手机'))),
+                : h('button', { type: 'button', className: 'bc-btn bc-btn-small bc-btn-primary', disabled: busy || !rootId || !deviceId, onClick: () => { void send(entry) } }, '发送到手机'))),
           sent ? h('p', { className: 'bc-note' }, '已发送接收申请：' + sent.name + '（等待手机点击接收）') : null))
+    }
+
+    const FW_STORAGE_KEY = 'bc.fileWidget.expanded'
+    const FW_DEVICE_KEY = 'bc.fileWidget.deviceId'
+    const FW_OFFER_STATE = {
+      pending: '等待手机接收…',
+      accepted: '手机已接收，准备下载…',
+      rejected: '手机拒绝了这次接收',
+      expired: '接收申请已过期，可以重试',
+      cancelled: '接收申请已取消，可以重试',
+    }
+
+    function fwInitialExpanded() {
+      try { return window.localStorage.getItem(FW_STORAGE_KEY) !== '0' } catch { return true }
+    }
+    function fwInitialDevice() {
+      try { return window.localStorage.getItem(FW_DEVICE_KEY) || '' } catch { return '' }
+    }
+    function formatSpeed(bytesPerSecond) {
+      const n = Math.max(0, Number(bytesPerSecond) || 0)
+      if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB/s'
+      if (n >= 1024) return Math.round(n / 1024) + ' KB/s'
+      return Math.round(n) + ' B/s'
+    }
+
+    function uploadToOutbox(file, onProgress, deviceId) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest()
+        xhr.open('POST', API + '/file-offer/upload?name=' + encodeURIComponent(file.name || 'file') + '&deviceId=' + encodeURIComponent(deviceId || ''))
+        xhr.setRequestHeader('content-type', 'application/octet-stream')
+        xhr.upload.onprogress = e => { if (e.lengthComputable && e.total > 0) onProgress(Math.min(1, e.loaded / e.total)) }
+        xhr.onload = () => {
+          let data = null
+          try { data = JSON.parse(xhr.responseText || 'null') } catch {}
+          if (xhr.status >= 200 && xhr.status < 300 && data && data.ok === true) { resolve(data.result); return }
+          const message = data && data.error && (data.error.message || data.error.code)
+          reject(new Error(message || ('发送失败（HTTP ' + xhr.status + '）')))
+        }
+        xhr.onerror = () => reject(new Error('网络错误，文件没有发送出去'))
+        xhr.ontimeout = () => reject(new Error('发送超时'))
+        xhr.onabort = () => reject(new Error('发送已取消'))
+        try { xhr.send(file) } catch { reject(new Error('无法读取这个文件')) }
+      })
+    }
+
+    /**
+     * Floating drop window on the DSH main UI (shell.overlay). Users pick local
+     * files or drag them onto it; each file is streamed to the host's private
+     * outbox, then the host raises the same PC -> phone offer the phone already
+     * understands (receiver still has to accept on the phone).
+     */
+    function FileDropWidget() {
+      const [expanded, setExpanded] = useState(fwInitialExpanded)
+      const [dragging, setDragging] = useState(false)
+      const [items, setItems] = useState([])
+      const [offerMap, setOfferMap] = useState({})
+      const [devices, setDevices] = useState(null)
+      const [deviceId, setDeviceId] = useState(fwInitialDevice)
+      const [receiving, setReceiving] = useState([])
+      const [maxBytes, setMaxBytes] = useState(2147483648)
+      const [notice, setNotice] = useState('')
+      const aliveRef = useRef(true)
+      const inputRef = useRef(null)
+      const dragDepthRef = useRef(0)
+      const queueRef = useRef([])
+      const runningRef = useRef(false)
+      const filesRef = useRef(new Map())
+      const maxBytesRef = useRef(maxBytes)
+      const deviceIdRef = useRef(deviceId)
+      maxBytesRef.current = maxBytes
+      deviceIdRef.current = deviceId
+
+      useEffect(() => {
+        aliveRef.current = true
+        return () => { aliveRef.current = false }
+      }, [])
+
+      const patchItem = useCallback((id, patch) => {
+        setItems(prev => prev.map(it => it.id === id ? { ...it, ...patch } : it))
+      }, [])
+
+      const refreshOffers = useCallback(async () => {
+        try {
+          const r = await api('GET', '/file-offer/outgoing')
+          if (!aliveRef.current) return
+          const list = Array.isArray(r.items) ? r.items : []
+          const map = {}
+          for (const o of list) map[o.offerId] = o
+          setOfferMap(map)
+          setReceiving(Array.isArray(r.receiving) ? r.receiving : [])
+          // Restore still-live rows after a page refresh / HMR so a pending request
+          // stays visible (and cancellable) even though the File object is gone.
+          const nowMs = Date.now()
+          setItems(prev => {
+            const known = new Set(prev.map(it => it.offerId).filter(Boolean))
+            const restored = list
+              .filter(o => !known.has(o.offerId) && (o.state === 'pending' || (o.state === 'accepted' && Number.isFinite(o.createdAt) && nowMs - o.createdAt < 15 * 60_000)))
+              .map(o => ({ id: 'o_' + o.offerId, name: o.name, size: o.size, status: 'sent', progress: 1, offerId: o.offerId, error: '' }))
+            if (!restored.length) return prev
+            return [...prev, ...restored].slice(0, 12)
+          })
+          if (Number.isFinite(r.maxUploadBytes)) setMaxBytes(prev => prev === r.maxUploadBytes ? prev : r.maxUploadBytes)
+        } catch {}
+      }, [])
+
+      const refreshDevices = useCallback(async () => {
+        try {
+          const r = await api('GET', '/devices?includeRevoked=true')
+          if (!aliveRef.current) return
+          const list = Array.isArray(r.devices) ? r.devices : []
+          setDevices(list)
+          const active = list.filter(d => d.revokedAt === null)
+          if (!active.some(d => d.deviceId === deviceIdRef.current)) {
+            // Keep an explicit choice while it is still paired; otherwise pick the online phone first.
+            const next = ((active.find(d => d.connected === true) || active[0]) || {}).deviceId || ''
+            if (next !== deviceIdRef.current) {
+              deviceIdRef.current = next
+              setDeviceId(next)
+              try { if (next) window.localStorage.setItem(FW_DEVICE_KEY, next) } catch {}
+            }
+          }
+        } catch { if (aliveRef.current) setDevices(prev => prev === null ? [] : prev) }
+      }, [])
+
+      function chooseDevice(next) {
+        deviceIdRef.current = next
+        setDeviceId(next)
+        try { window.localStorage.setItem(FW_DEVICE_KEY, next) } catch {}
+      }
+
+      const pump = useCallback(async () => {
+        if (runningRef.current) return
+        runningRef.current = true
+        try {
+          for (;;) {
+            const id = queueRef.current.shift()
+            if (!id) break
+            const file = filesRef.current.get(id)
+            if (!file) continue
+            patchItem(id, { status: 'uploading', progress: 0, error: '' })
+            try {
+              const r = await uploadToOutbox(file, p => { if (aliveRef.current) patchItem(id, { progress: p }) }, deviceIdRef.current)
+              if (!aliveRef.current) return
+              const offer = r && r.offer
+              patchItem(id, { status: 'sent', progress: 1, offerId: offer ? offer.offerId : '', error: '' })
+              if (offer) setOfferMap(prev => ({ ...prev, [offer.offerId]: offer }))
+              void refreshOffers()
+              void refreshDevices()
+            } catch (e) {
+              if (aliveRef.current) patchItem(id, { status: 'failed', error: (e && e.message) || '发送失败' })
+            }
+          }
+        } finally { runningRef.current = false }
+      }, [patchItem, refreshOffers, refreshDevices])
+
+      const enqueue = useCallback(fileList => {
+        const files = Array.from(fileList || [])
+        if (!files.length) return
+        setNotice('')
+        setExpanded(true)
+        try { window.localStorage.setItem(FW_STORAGE_KEY, '1') } catch {}
+        if (!deviceIdRef.current) {
+          setNotice('还没有配对的手机，请先到 设置 → Boost Connecter 添加设备，再选择要发送到的手机。')
+          return
+        }
+        const limit = maxBytesRef.current
+        const created = []
+        for (const file of files) {
+          const id = 'f_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8)
+          if (Number.isFinite(limit) && limit >= 0 && file.size > limit) {
+            created.push({ id, name: file.name || '文件', size: file.size, status: 'failed', progress: 0, error: limit > 0 ? '文件超过 ' + formatOfferSize(limit) + ' 上限，无法发送' : '当前未开启文件发送' })
+            continue
+          }
+          filesRef.current.set(id, file)
+          created.push({ id, name: file.name || '文件', size: file.size, status: 'queued', progress: 0, error: '' })
+          queueRef.current.push(id)
+        }
+        setItems(prev => [...created, ...prev].slice(0, 12))
+        void pump()
+      }, [pump])
+
+      const retry = useCallback(id => {
+        if (!filesRef.current.get(id)) return
+        patchItem(id, { status: 'queued', progress: 0, error: '' })
+        queueRef.current.push(id)
+        void pump()
+      }, [patchItem, pump])
+
+      async function dismissItem(item) {
+        // Pressing × while the phone has not answered yet withdraws the request
+        // (and its staged bytes); otherwise × just clears the finished record.
+        if (item.status === 'sent' && item.offerId) {
+          const current = offerMap[item.offerId]
+          if (!current || current.state === 'pending') {
+            try {
+              const r = await api('POST', '/file-offer/cancel', { offerId: item.offerId })
+              if (r && r.offer) setOfferMap(prev => ({ ...prev, [item.offerId]: r.offer }))
+              else setOfferMap(prev => ({ ...prev, [item.offerId]: { ...(current || {}), offerId: item.offerId, state: 'cancelled' } }))
+            } catch (e) { setNotice((e && e.message) || '取消失败') }
+            return
+          }
+        }
+        filesRef.current.delete(item.id)
+        setItems(prev => prev.filter(it => it.id !== item.id))
+      }
+
+      const toggle = useCallback(() => {
+        setExpanded(prev => {
+          const next = !prev
+          try { window.localStorage.setItem(FW_STORAGE_KEY, next ? '1' : '0') } catch {}
+          return next
+        })
+      }, [])
+
+      useEffect(() => {
+        if (!expanded) return
+        void refreshOffers()
+        void refreshDevices()
+        const timer = setInterval(() => { void refreshOffers(); void refreshDevices() }, 1000)
+        return () => clearInterval(timer)
+      }, [expanded, refreshOffers, refreshDevices])
+
+      function hasFiles(dt) {
+        if (!dt) return false
+        try { return Array.from(dt.types || []).includes('Files') } catch { return false }
+      }
+      function onDragEnter(e) {
+        if (!hasFiles(e.dataTransfer)) return
+        e.preventDefault(); e.stopPropagation()
+        dragDepthRef.current += 1
+        setDragging(true)
+      }
+      function onDragOver(e) {
+        if (!hasFiles(e.dataTransfer)) return
+        e.preventDefault(); e.stopPropagation()
+        try { e.dataTransfer.dropEffect = 'copy' } catch {}
+        if (!dragging) setDragging(true)
+      }
+      function onDragLeave(e) {
+        e.preventDefault(); e.stopPropagation()
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+        if (dragDepthRef.current === 0) setDragging(false)
+      }
+      function onDrop(e) {
+        e.preventDefault(); e.stopPropagation()
+        dragDepthRef.current = 0
+        setDragging(false)
+        const dt = e.dataTransfer
+        if (!dt) return
+        const files = []
+        let folder = false
+        const dropped = dt.items ? Array.from(dt.items) : []
+        if (dropped.length && typeof dropped[0].webkitGetAsEntry === 'function') {
+          for (const it of dropped) {
+            if (it.kind !== 'file') continue
+            let entry = null
+            try { entry = it.webkitGetAsEntry() } catch {}
+            if (entry && entry.isDirectory) { folder = true; continue }
+            const f = typeof it.getAsFile === 'function' ? it.getAsFile() : null
+            if (f) files.push(f)
+          }
+        } else if (dt.files) {
+          files.push(...Array.from(dt.files))
+        }
+        if (!files.length && !folder) { setNotice('没有检测到文件，请重新拖入。'); return }
+        if (files.length) enqueue(files)
+        if (folder) setNotice('暂不支持直接发送文件夹，请拖入其中的文件。')
+      }
+      function onPick(e) {
+        const input = e.target
+        enqueue(input.files)
+        try { input.value = '' } catch {}
+      }
+
+      if (!expanded) {
+        return h('div', { className: 'bc-fw' },
+          h('button', { type: 'button', className: 'bc-fw-pill', onClick: toggle, 'aria-label': '展开发送文件到手机窗口' },
+            h('span', { className: 'bc-fw-pill-icon', 'aria-hidden': 'true' }, h(UploadIcon, { size: 16 })),
+            '发送文件到手机'))
+      }
+
+      const activeDevices = (devices || []).filter(d => d.revokedAt === null)
+      const selectedDevice = activeDevices.find(d => d.deviceId === deviceId) || null
+      const deviceOnline = selectedDevice ? selectedDevice.connected === true : false
+
+      return h('div', { className: 'bc-fw' },
+        h('div', { className: 'bc-fw-panel', role: 'region', 'aria-label': '发送文件到手机' },
+          h('div', { className: 'bc-fw-head' },
+            h('div', { className: 'bc-fw-head-icon', 'aria-hidden': 'true' }, h(PhoneIcon, { size: 18 })),
+            h('div', { className: 'bc-fw-head-copy' },
+              h('div', { className: 'bc-fw-title' }, '发送文件到手机'),
+              h('div', { className: 'bc-fw-device' },
+                h('span', { className: 'bc-fw-device-dot', 'data-online': String(deviceOnline), 'aria-hidden': 'true' }),
+                devices === null
+                  ? h('span', { className: 'bc-fw-device-text' }, '正在检查手机状态…')
+                  : activeDevices.length === 0
+                    ? h('span', { className: 'bc-fw-device-text', title: '还没有配对的手机 · 请到 设置 → Boost Connecter 添加' }, '还没有配对的手机 · 请到 设置 → Boost Connecter 添加')
+                    : h('select', {
+                      className: 'bc-fw-device-select', value: deviceId, 'aria-label': '选择要发送到的手机',
+                      onChange: e => chooseDevice(e.target.value),
+                    }, activeDevices.map(d => h('option', { key: d.tokenId, value: d.deviceId }, d.name + (d.connected ? '（在线）' : '（离线）')))))),
+            h('button', { type: 'button', className: 'bc-fw-icon-btn', onClick: toggle, title: '收起到右下角', 'aria-label': '收起发送文件窗口' }, '−')),
+          h('input', { ref: inputRef, type: 'file', multiple: true, tabIndex: -1, 'aria-hidden': 'true', style: { display: 'none' }, onChange: onPick }),
+          h('div', {
+            className: 'bc-fw-drop', 'data-active': String(dragging),
+            onDragEnter, onDragOver, onDragLeave, onDrop,
+          },
+            h('span', { className: 'bc-fw-drop-icon', 'aria-hidden': 'true' }, h(UploadIcon, { size: 19 })),
+            h('span', { className: 'bc-fw-drop-title' }, dragging ? '松开鼠标，发送到手机' : '把文件拖到这里'),
+            h('span', { className: 'bc-fw-drop-sub' }, '也可以点击下方按钮选择文件，支持多选'),
+            h('button', { type: 'button', className: 'bc-fw-choose', onClick: () => { if (inputRef.current) inputRef.current.click() } }, '选择文件')),
+          selectedDevice && !deviceOnline ? h('p', { className: 'bc-fw-note' }, '所选手机当前未保持实时连接：仍可发送申请，手机上线后在 10 分钟内可接收。') : null,
+          notice ? h('p', { className: 'bc-fw-msg', role: 'status' }, notice) : null,
+          items.length ? h('div', { className: 'bc-fw-list', 'aria-label': '发送记录' }, items.map(item => {
+            const offer = item.offerId ? offerMap[item.offerId] : null
+            const file = filesRef.current.get(item.id)
+            const transfer = offer && offer.transfer ? offer.transfer : null
+            let meta = ''
+            let barPercent = null
+            if (item.status === 'queued') meta = '排队中…'
+            else if (item.status === 'uploading') {
+              barPercent = Math.round((item.progress || 0) * 100)
+              meta = '正在发送到电脑暂存 ' + barPercent + '%'
+            } else if (item.status === 'failed') meta = item.error || '发送失败'
+            else {
+              const state = offer ? offer.state : 'pending'
+              if (state === 'accepted' && transfer) {
+                barPercent = transfer.state === 'done' ? 100 : (Number(transfer.percent) || 0)
+                meta = transfer.state === 'done'
+                  ? '传输完成 · 100% · ' + formatOfferSize(transfer.total)
+                  : transfer.state === 'starting'
+                    ? '手机已接收 · 准备下载…'
+                    : '正在传输 · ' + barPercent + '% · ' + formatSpeed(transfer.bytesPerSecond) + ' · ' + formatOfferSize(transfer.transferred) + ' / ' + formatOfferSize(transfer.total)
+              } else {
+                meta = (FW_OFFER_STATE[state] || FW_OFFER_STATE.pending) + ' · ' + formatOfferSize(item.size)
+              }
+            }
+            const retryable = Boolean(file) && (item.status === 'failed' || (item.status === 'sent' && offer && ['rejected', 'expired', 'cancelled'].includes(offer.state)))
+            const busy = item.status === 'queued' || item.status === 'uploading'
+            return h('div', { key: item.id, className: 'bc-fw-item', 'data-status': item.status },
+              h('div', { className: 'bc-fw-item-icon', 'aria-hidden': 'true' }, h(FileIcon, { size: 14 })),
+              h('div', { className: 'bc-fw-item-main' },
+                h('div', { className: 'bc-fw-item-name', title: item.name }, item.name),
+                h('div', { className: 'bc-fw-item-meta', title: meta }, meta),
+                barPercent !== null ? h('div', {
+                  className: 'bc-fw-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100,
+                  'aria-valuenow': Math.max(0, Math.min(100, barPercent)), 'aria-label': item.name + ' 传输进度',
+                }, h('div', { className: 'bc-fw-bar-fill', style: { width: Math.max(0, Math.min(100, barPercent)) + '%' } })) : null),
+              retryable ? h('button', { type: 'button', className: 'bc-fw-item-action', title: '重试发送', 'aria-label': '重试发送 ' + item.name, disabled: busy, onClick: () => retry(item.id) }, h(RefreshIcon, { size: 12 })) : null,
+              busy ? null : h('button', {
+                type: 'button', className: 'bc-fw-item-action',
+                title: item.status === 'sent' && (!offer || offer.state === 'pending') ? '取消发送申请' : '移除记录',
+                'aria-label': (item.status === 'sent' && (!offer || offer.state === 'pending') ? '取消发送申请 ' : '移除 ') + item.name + ' 的记录',
+                onClick: () => { void dismissItem(item) },
+              }, '×'))
+          })) : null,
+          receiving.length ? h('div', { className: 'bc-fw-list', 'aria-label': '来自手机的传输' }, receiving.map(rx => {
+            const pct = rx.state === 'done' ? 100 : Math.max(0, Math.min(100, Number(rx.percent) || 0))
+            const rxMeta = rx.state === 'done'
+              ? '已保存到电脑的下载文件夹 · 100%'
+              : '来自 ' + (rx.fromDeviceName || '手机') + ' · ' + pct + '% · ' + formatSpeed(rx.bytesPerSecond) + ' · ' + formatOfferSize(rx.transferred) + ' / ' + formatOfferSize(rx.total)
+            return h('div', { key: 'rx_' + rx.offerId, className: 'bc-fw-item', 'data-status': 'sent' },
+              h('div', { className: 'bc-fw-item-icon', 'aria-hidden': 'true' }, h(FileIcon, { size: 14 })),
+              h('div', { className: 'bc-fw-item-main' },
+                h('div', { className: 'bc-fw-item-name', title: rx.name }, rx.name),
+                h('div', { className: 'bc-fw-item-meta', title: rxMeta }, rxMeta),
+                h('div', {
+                  className: 'bc-fw-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100,
+                  'aria-valuenow': pct, 'aria-label': rx.name + ' 接收进度',
+                }, h('div', { className: 'bc-fw-bar-fill', style: { width: pct + '%' } }))))
+          })) : null,
+          h('p', { className: 'bc-fw-note' }, '手机端会弹出接收确认，同意后文件保存到手机的下载文件夹。'))
+      )
     }
 
     function AlertOverlay() {
@@ -790,7 +1262,6 @@ window.__ModuleLoader__.load({
         const tickTimer = setInterval(() => setNow(Date.now()), 500)
         return () => { alive = false; clearInterval(pollTimer); clearInterval(tickTimer) }
       }, [])
-      if (!ticket && !offer) return null
       const confirmed = ticket?.state === 'confirmed'
       const remaining = Math.max(0, ((ticket?.expiresAt) || 0) - now)
       function dismiss() {
@@ -841,7 +1312,8 @@ window.__ModuleLoader__.load({
                 setOfferBusy(true); setOfferError('')
                 try { await api('POST', '/file-offer/accept', { offerId: offer.offerId, keepDirectory: offerKeep }); offerIdRef.current = ''; setOffer(null) }
                 catch (e) { setOfferError(e.message) } finally { setOfferBusy(false) }
-              } }, offerBusy ? '处理中…' : '接收')))) : null)
+              } }, offerBusy ? '处理中…' : '接收')))) : null,
+        h(FileDropWidget))
     }
 
     function SectionIcon(props) {

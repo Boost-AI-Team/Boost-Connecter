@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import http from 'node:http'
 import crypto from 'node:crypto'
 import { Runtime } from '../index.js'
 import { computeSas, PERMANENT_RE, PAIR_RE, CONTROL_RE, UUID_RE } from '../src/auth.js'
@@ -17,7 +18,7 @@ async function setup(extra = {}, dsh = new FakeDsh()) {
   const runtime = new Runtime(dsh.ctx, {
     lanPort: 0, controlPort: 0, workspaceRoots: [work], dataDir: data,
     discovery: false, heartbeatMs: 150, eventRingSize: 4, eventRingTtlMs: 600_000,
-    hubName: 'TEST-HUB', ...extra,
+    hubName: 'TEST-HUB', noWindowPin: true, noAvatar: true, ...extra,
   })
   await runtime.start()
   return { runtime, dsh, base, work, data }
@@ -706,7 +707,8 @@ test('v1.8: user-questions bridge shows computer-control permission on phone and
   const { token, deviceId } = await pairDevice(runtime, { name: 'Phone' })
   const handler = dsh.ctx.handlersFor('user-questions/request')[0].handler
   let nextCalled = 0
-  let out = await handler({ agent: { id: 's_q' }, questions: [{ id: 'q', question: 'Allow?', options: [{ label: 'Yes' }, { label: 'No' }] }] }, async () => { nextCalled++; return { answers: [] } })
+  // A desktop-owned permission question (carries an intent) stays on the desktop.
+  let out = await handler({ agent: { id: 's_q' }, questions: [{ id: 'q', question: 'Allow?', detail: 'scope', options: [{ label: 'Yes' }, { label: 'No' }], intent: { kind: 'approval', approve: 'Yes', reject: 'No' } }] }, async () => { nextCalled++; return { answers: [] } })
   assert.deepEqual(out, { answers: [] }); assert.equal(nextCalled, 1)
   let r = await control(runtime, 'PUT', '/control/sessions/s_q/approval-owner', { mode: 'remote', deviceId })
   assert.equal(r.status, 200)
@@ -777,7 +779,12 @@ test('v2.0: direct phone<->PC file offers require receiver acceptance and defaul
   await fs.mkdir(path.join(work, 'docs'), { recursive: true })
   await fs.writeFile(path.join(work, 'docs', 'from-pc.txt'), 'hello phone')
   const rootId = runtime.ws.list()[0].rootId
-  const pcOffer = (await runtime.fileOffers.offerFromPc({ rootId, path: 'docs/from-pc.txt' })).offer
+  const pcOffer = (await runtime.fileOffers.offerFromPc({ rootId, path: 'docs/from-pc.txt', deviceId })).offer
+  // The target phone must be named explicitly; unknown or missing devices are refused.
+  await assert.rejects(() => runtime.fileOffers.offerFromPc({ rootId, path: 'docs/from-pc.txt' }),
+    e => e.code === 'request/validation_failed')
+  await assert.rejects(() => runtime.fileOffers.offerFromPc({ rootId, path: 'docs/from-pc.txt', deviceId: uuid() }),
+    e => e.code === 'device/not_found')
   assert.equal(pcOffer.direction, 'to_phone'); assert.equal(pcOffer.relativeDir, 'docs'); assert.equal(pcOffer.size, 11)
   r = await rpc(runtime, token, 'file.offers', {})
   assert.equal(r.json.result.incoming.length, 1); assert.equal(r.json.result.incoming[0].offerId, pcOffer.offerId)
@@ -916,4 +923,323 @@ test('approval bridge ownership, allow/reject, revocation and replacement token'
   }
   r = await control(runtime, 'GET', '/control/devices'); assert.deepEqual(r.json.result.devices, [])
   r = await control(runtime, 'GET', '/control/sessions/s_ap/approval-owner'); assert.deepEqual(r.json.result.approvalOwner, { mode: 'desktop' })
+})
+
+test('v2.1: desktop floating window uploads picked/dropped files to the private outbox and offers them to the phone', async t => {
+  const dsh = new FakeDsh()
+  const web = { port: 0, register(route) { this.route = route; return () => {} } }
+  dsh.services.set('webServer', web)
+  const { runtime, base, work, data } = await setup({ maxUploadBytes: 64 }, dsh)
+  const servers = []
+  t.after(async () => {
+    for (const s of servers) { try { s.closeAllConnections?.(); s.close() } catch {} }
+    await closeRuntime(runtime)
+    await fs.rm(base, { recursive: true, force: true })
+  })
+  assert.equal(web.route.path, '/boost-connecter/api')
+  assert.equal(web.route.kind, 'prefix')
+  const owner = { principal: { kind: 'owner' }, interactions: 'answer', signal: { aborted: false } }
+  const bridge = http.createServer((req, res) => { void web.route.handler(req, res, owner) })
+  servers.push(bridge)
+  await new Promise(resolve => bridge.listen(0, '127.0.0.1', resolve))
+  const bridgePort = bridge.address().port
+  const api = '/boost-connecter/api'
+  const outboxDir = runtime.fileOffers.outboxDir
+  assert.equal(typeof outboxDir, 'string')
+  assert.deepEqual(await fs.readdir(outboxDir), [])
+
+  // The target phone must be named explicitly: without it, or with an unknown id, nothing is staged.
+  let r = await httpRequest(bridgePort, 'POST', `${api}/file-offer/upload?name=a.txt`, { 'Content-Type': 'application/octet-stream' }, 'hello')
+  assert.equal(r.status, 400); assert.equal(r.json.error.code, 'request/validation_failed')
+  assert.deepEqual(await fs.readdir(outboxDir), [])
+  r = await httpRequest(bridgePort, 'POST', `${api}/file-offer/upload?name=a.txt&deviceId=${uuid()}`, { 'Content-Type': 'application/octet-stream' }, 'hello')
+  assert.equal(r.status, 404); assert.equal(r.json.error.code, 'device/not_found')
+  assert.deepEqual(await fs.readdir(outboxDir), [])
+
+  const { token, deviceId } = await pairDevice(runtime, { name: 'My Phone' })
+  const payload = Buffer.from('dropped file bytes — 你好，手机 📱', 'utf8')
+  assert.ok(payload.length <= 64)
+  r = await httpRequest(bridgePort, 'POST',
+    `${api}/file-offer/upload?name=${encodeURIComponent('..\\evil\\报告 final?.txt')}&deviceId=${deviceId}`,
+    { 'Content-Type': 'application/octet-stream' }, payload)
+  assert.equal(r.status, 200); assert.equal(r.json.ok, true)
+  const offer = r.json.result.offer
+  assert.equal(offer.direction, 'to_phone'); assert.equal(offer.state, 'pending')
+  assert.equal(offer.name, '报告 final_.txt'); assert.equal(offer.size, payload.length); assert.equal(offer.relativeDir, '')
+
+  // Bytes land only in the private outbox, never inside the user's workspace roots.
+  const stagedDirs = await fs.readdir(outboxDir)
+  assert.equal(stagedDirs.length, 1)
+  assert.equal(await fs.readFile(path.join(outboxDir, stagedDirs[0], offer.name), 'utf8'), payload.toString('utf8'))
+  assert.deepEqual(await fs.readdir(work), [])
+
+  // The floating window polls this owner-only list for live offer state.
+  r = await httpRequest(bridgePort, 'GET', `${api}/file-offer/outgoing`)
+  assert.equal(r.status, 200)
+  assert.equal(r.json.result.maxUploadBytes, 64)
+  assert.equal(r.json.result.items.length, 1)
+  assert.equal(r.json.result.items[0].offerId, offer.offerId)
+  assert.equal(r.json.result.items[0].state, 'pending')
+  assert.equal(r.json.result.items[0].targetDeviceId, deviceId)
+  assert.deepEqual(r.json.result.receiving, [])
+
+  // The hidden staging root is not reachable through phone-facing workspace RPCs.
+  let phone = await rpc(runtime, token, 'workspace.list', {})
+  assert.equal(phone.json.result.roots.some(x => x.rootId === runtime.fileOffers.outboxRootId), false)
+  phone = await rpc(runtime, token, 'workspace.list', { rootId: runtime.fileOffers.outboxRootId })
+  assert.equal(phone.status, 404); assert.equal(phone.json.error.code, 'workspace/root_not_found')
+  phone = await rpc(runtime, token, 'workspace.delete', { rootId: runtime.fileOffers.outboxRootId, path: 'x', recursive: true })
+  assert.equal(phone.status, 404); assert.equal(phone.json.error.code, 'workspace/root_not_found')
+  phone = await rpc(runtime, token, 'workspace.rename', { rootId: runtime.fileOffers.outboxRootId, from: 'a', to: 'b' })
+  assert.equal(phone.status, 404)
+
+  // The phone sees the same offer shape as before, accepts and downloads the exact bytes.
+  phone = await rpc(runtime, token, 'file.offers', {})
+  assert.equal(phone.json.result.incoming.length, 1)
+  assert.equal(phone.json.result.incoming[0].offerId, offer.offerId)
+  phone = await rpc(runtime, token, 'file.acceptOffer', { offerId: offer.offerId })
+  assert.equal(phone.status, 200)
+  const dl = phone.json.result.download
+  assert.equal(dl.size, payload.length)
+  // Accepted, not yet fetched: the floating window can show 0 % progress.
+  r = await httpRequest(bridgePort, 'GET', `${api}/file-offer/outgoing`)
+  assert.equal(r.json.result.items[0].state, 'accepted')
+  assert.equal(r.json.result.items[0].transfer.state, 'starting')
+  assert.equal(r.json.result.items[0].transfer.total, payload.length)
+  assert.equal(r.json.result.items[0].transfer.percent, 0)
+  const content = await httpRequest(runtime.lan.port, 'GET', dl.contentUrl, { Authorization: `Bearer ${token}`, 'X-Boost-Protocol': '1', 'X-Request-Id': uuid() })
+  assert.equal(content.status, 200); assert.deepEqual(content.raw, payload)
+  r = await httpRequest(bridgePort, 'GET', `${api}/file-offer/outgoing`)
+  assert.equal(r.json.result.items[0].state, 'accepted')
+  assert.equal(r.json.result.items[0].transfer.state, 'done')
+  assert.equal(r.json.result.items[0].transfer.percent, 100)
+  assert.equal(r.json.result.items[0].transfer.transferred, payload.length)
+  assert.equal(r.json.result.items[0].transfer.bytesPerSecond, 0)
+
+  // Oversized uploads are rejected up front and leave no staging directory behind.
+  const before = (await fs.readdir(outboxDir)).sort()
+  r = await httpRequest(bridgePort, 'POST', `${api}/file-offer/upload?name=big.bin&deviceId=${deviceId}`, { 'Content-Type': 'application/octet-stream' }, Buffer.alloc(65, 1))
+  assert.equal(r.status, 413); assert.equal(r.json.error.code, 'request/too_large')
+  assert.deepEqual((await fs.readdir(outboxDir)).sort(), before)
+
+  // A second file: when the phone rejects it the staged bytes are removed immediately.
+  r = await httpRequest(bridgePort, 'POST', `${api}/file-offer/upload?name=second.txt&deviceId=${deviceId}`, { 'Content-Type': 'application/octet-stream' }, Buffer.from('second file'))
+  assert.equal(r.status, 200)
+  const secondOffer = r.json.result.offer
+  assert.notEqual(secondOffer.offerId, offer.offerId)
+  assert.equal((await fs.readdir(outboxDir)).length, 2)
+  phone = await rpc(runtime, token, 'file.rejectOffer', { offerId: secondOffer.offerId })
+  assert.equal(phone.status, 200); assert.equal(phone.json.result.offer.state, 'rejected')
+  assert.equal((await fs.readdir(outboxDir)).length, 1)
+  r = await httpRequest(bridgePort, 'GET', `${api}/file-offer/outgoing`)
+  assert.equal(r.json.result.items.find(x => x.offerId === secondOffer.offerId).state, 'rejected')
+
+  // A third file: the desktop can withdraw an unanswered request from the floating window.
+  r = await httpRequest(bridgePort, 'POST', `${api}/file-offer/upload?name=third.txt&deviceId=${deviceId}`, { 'Content-Type': 'application/octet-stream' }, Buffer.from('third'))
+  assert.equal(r.status, 200)
+  const thirdOffer = r.json.result.offer
+  assert.equal((await fs.readdir(outboxDir)).length, 2)
+  r = await httpRequest(bridgePort, 'POST', `${api}/file-offer/cancel`, { 'Content-Type': 'application/json' }, { offerId: thirdOffer.offerId })
+  assert.equal(r.status, 200); assert.equal(r.json.result.offer.state, 'cancelled')
+  assert.equal((await fs.readdir(outboxDir)).length, 1)
+  phone = await rpc(runtime, token, 'file.offers', {})
+  assert.equal(phone.json.result.incoming.some(x => x.offerId === thirdOffer.offerId), false)
+  phone = await rpc(runtime, token, 'file.acceptOffer', { offerId: thirdOffer.offerId })
+  assert.equal(phone.status, 409); assert.equal(phone.json.error.code, 'file/offer_not_pending')
+
+  // Accepted bytes stay for the download-ticket lifetime, even past the offer TTL,
+  // and are swept once that lifetime is over.
+  const rec = runtime.fileOffers.offers()[offer.offerId]
+  assert.equal(rec.state, 'accepted')
+  assert.ok(rec.stagedUntil > runtime.fileOffers.now() + 60 * 60_000)
+  rec.expiresAt = 0
+  await runtime.fileOffers.cleanupExpired()
+  assert.equal(rec.state, 'accepted')
+  assert.equal((await fs.readdir(outboxDir)).length, 1)
+  rec.stagedUntil = 0
+  await runtime.fileOffers.cleanupExpired()
+  assert.deepEqual(await fs.readdir(outboxDir), [])
+})
+
+test('v2.2: agent ask_user questions are shown on the phone even when approvals stay on the desktop', async t => {
+  const { runtime, dsh, base } = await setup()
+  t.after(async () => { await closeRuntime(runtime); await fs.rm(base, { recursive: true, force: true }) })
+  const { token } = await pairDevice(runtime, { name: 'Phone Q' })
+  const agent = { id: 's_ask' }
+  const handler = dsh.ctx.handlersFor('user-questions/request')[0].handler
+  let nextCalled = 0
+  // No approval owner is configured: the session is desktop-owned for approvals.
+  const pending = handler({
+    agent,
+    questions: [
+      { id: 'q_env', header: '环境', question: '在哪个环境运行？', multiSelect: false, options: [{ label: '开发' }, { label: '生产', description: '线上' }] },
+      { id: 'q_note', question: '还有什么要注意的？' },
+    ],
+    wait: { callId: 'call_ask_1' },
+  }, async () => { nextCalled++; return { answers: [] } })
+  await waitFor(() => runtime.approvals.pendingQuestions.size === 1)
+  assert.equal(nextCalled, 0)
+  let r = await rpc(runtime, token, 'questions.pending', {})
+  assert.equal(r.status, 200); assert.equal(r.json.result.items.length, 1)
+  const q = r.json.result.items[0]
+  assert.equal(q.sessionId, 's_ask'); assert.equal(q.questions.length, 2)
+  assert.equal(q.questions[0].multiSelect, undefined); assert.equal(q.questions[0].options[1].description, '线上')
+  assert.equal(q.questions[1].options, undefined)
+  // Free-form questions accept custom text; multiple questions are answered in one batch.
+  r = await rpc(runtime, token, 'session.answerQuestion', { sessionId: 's_ask', questionId: q.questionId, answers: [
+    { id: 'q_env', selected: ['开发'] }, { id: 'q_note', selected: [], custom: '记得备份' },
+  ] })
+  assert.equal(r.status, 200); assert.deepEqual(r.json.result, { questionId: q.questionId, answered: true })
+  assert.deepEqual(await pending, { answers: [
+    { id: 'q_env', selected: ['开发'] }, { id: 'q_note', selected: [], custom: '记得备份' },
+  ] })
+  r = await rpc(runtime, token, 'questions.pending', {})
+  assert.deepEqual(r.json.result.items, [])
+})
+
+test('v2.2: a timed ask_user_question that times out stays answerable and delivers the late answer', async t => {
+  const { runtime, dsh, base } = await setup()
+  t.after(async () => { await closeRuntime(runtime); await fs.rm(base, { recursive: true, force: true }) })
+  const { token } = await pairDevice(runtime, { name: 'Phone Q2' })
+  const handler = dsh.ctx.handlersFor('user-questions/request')[0].handler
+  const ac = new AbortController()
+  const agent = { id: 's_timed' }
+  let nextCalled = 0
+  const waitResult = handler({
+    agent,
+    questions: [{ id: 'q1', question: '继续吗？', options: [{ label: '继续' }, { label: '停止' }] }],
+    signal: ac.signal, wait: { callId: 'call_timed_1', timed: true },
+  }, async () => { nextCalled++; return { answers: [] } })
+  await waitFor(() => runtime.approvals.pendingQuestions.size === 1)
+  let r = await rpc(runtime, token, 'questions.pending', {})
+  const questionId = r.json.result.items[0].questionId
+  assert.equal(nextCalled, 0)
+  // DSH's timed foreground wait expires: the handler rejects with its reason
+  // (the tool turns that into its `pending` result) while the phone keeps the card.
+  const timeoutReason = Object.assign(new Error('ask_user_question timed out before the user answered'), { name: 'UserQuestionError', code: 'ASK_TIMED_OUT' })
+  ac.abort(timeoutReason)
+  await assert.rejects(waitResult, e => e === timeoutReason)
+  r = await rpc(runtime, token, 'questions.pending', {})
+  assert.equal(r.json.result.items.length, 1); assert.equal(r.json.result.items[0].continued, true)
+  // A late phone answer goes through the user-questions service with the original agent + callId.
+  const delivered = []
+  runtime.approvals.getUserQuestions = () => ({ answer(a, callId, payload) { delivered.push({ a, callId, payload }); return true } })
+  r = await rpc(runtime, token, 'session.answerQuestion', { sessionId: 's_timed', questionId, answers: [{ id: 'q1', selected: ['继续'] }] })
+  assert.equal(r.status, 200)
+  assert.equal(delivered.length, 1); assert.equal(delivered[0].callId, 'call_timed_1'); assert.equal(delivered[0].a, agent)
+  assert.deepEqual(delivered[0].payload, { answers: [{ id: 'q1', selected: ['继续'] }] })
+  r = await rpc(runtime, token, 'questions.pending', {}); assert.deepEqual(r.json.result.items, [])
+  r = await rpc(runtime, token, 'session.answerQuestion', { sessionId: 's_timed', questionId, answers: [{ id: 'q1', selected: ['继续'] }] })
+  assert.equal(r.status, 409); assert.equal(r.json.error.code, 'question/already_resolved')
+})
+
+test('v2.2: transfer snapshots expose percent and speed for uploads and downloads', async t => {
+  const { runtime, base, work } = await setup()
+  t.after(async () => { await closeRuntime(runtime); await fs.rm(base, { recursive: true, force: true }) })
+  const { token, deviceId } = await pairDevice(runtime, { name: 'Phone P' })
+  const downloads = path.join(base, 'Downloads'); await fs.mkdir(downloads)
+  runtime.ws.byId.set('r_downloads', { rootId: 'r_downloads', label: 'Downloads', rootReal: downloads })
+
+  // Phone -> PC: an accepted offer whose upload advances chunk by chunk.
+  let r = await rpc(runtime, token, 'file.offer', { clientOfferId: uuid(), name: 'progress.bin', size: 6 })
+  const offer = r.json.result.offer
+  const accepted = await runtime.fileOffers.acceptPc({ offerId: offer.offerId })
+  r = await rpc(runtime, token, 'workspace.upload', { clientUploadId: uuid(), rootId: accepted.upload.rootId, path: accepted.upload.path, size: 6, conflictPolicy: 'rename' })
+  assert.equal(r.status, 200)
+  const transferId = r.json.result.transferId
+  let receiving = runtime.fileOffers.activeReceives()
+  assert.equal(receiving.length, 1); assert.equal(receiving[0].percent, 0); assert.equal(receiving[0].state, 'starting')
+  assert.equal(receiving[0].bytesPerSecond, 0); assert.equal(receiving[0].fromDeviceName, 'Phone P')
+  await runtime.transfers.putChunk(deviceId, transferId, { body: Buffer.from('abc'), contentRange: 'bytes 0-2/6' })
+  receiving = runtime.fileOffers.activeReceives()
+  assert.equal(receiving[0].percent, 50); assert.equal(receiving[0].transferred, 3); assert.equal(receiving[0].total, 6)
+  assert.equal(receiving[0].state, 'active'); assert.equal(typeof receiving[0].bytesPerSecond, 'number')
+  await runtime.transfers.putChunk(deviceId, transferId, { body: Buffer.from('def'), contentRange: 'bytes 3-5/6' })
+  const done = await runtime.transfers.completeUpload(deviceId, transferId)
+  assert.equal(done.state, 'completed')
+  receiving = runtime.fileOffers.activeReceives()
+  assert.equal(receiving[0].percent, 100); assert.equal(receiving[0].state, 'done'); assert.equal(receiving[0].bytesPerSecond, 0)
+
+  // PC -> phone: the LAN content response feeds the download snapshot.
+  await fs.writeFile(path.join(work, 'big.bin'), Buffer.alloc(300_000, 7))
+  const rootId = runtime.ws.list()[0].rootId
+  const send = (await runtime.fileOffers.offerFromPc({ rootId, path: 'big.bin', deviceId })).offer
+  r = await rpc(runtime, token, 'file.acceptOffer', { offerId: send.offerId })
+  const dl = r.json.result.download
+  const content = await httpRequest(runtime.lan.port, 'GET', dl.contentUrl, { Authorization: `Bearer ${token}`, 'X-Boost-Protocol': '1', 'X-Request-Id': uuid() })
+  assert.equal(content.status, 200); assert.equal(content.raw.length, 300_000)
+  const listed = runtime.fileOffers.outgoingPcOffers().find(o => o.offerId === send.offerId)
+  assert.equal(listed.transfer.state, 'done'); assert.equal(listed.transfer.percent, 100)
+  assert.equal(listed.transfer.transferred, 300_000); assert.equal(listed.transfer.total, 300_000)
+  assert.equal(listed.transfer.bytesPerSecond, 0)
+})
+
+test('v2.3: desktop notifications pull per device, cover files, and summarise a finished turn via the model', async t => {
+  const dsh = new FakeDsh()
+  const llmCalls = []
+  dsh.services.get('llm').stream = async function* (options) {
+    llmCalls.push(options)
+    yield { type: 'text-delta', text: '已完成代码改动，' }
+    yield { type: 'text-delta', text: '建议下一步验证。' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  const { runtime, base, work } = await setup({}, dsh)
+  t.after(async () => { await closeRuntime(runtime); await fs.rm(base, { recursive: true, force: true }) })
+  const { token, deviceId } = await pairDevice(runtime, { name: 'Notify Phone' })
+  let r = await rpc(runtime, token, 'notifications.pull', {})
+  assert.equal(r.status, 200); assert.deepEqual(r.json.result.items, []); const cursor0 = r.json.result.cursor
+
+  // Phone -> PC file offer notifies all active devices; PC -> phone only the target device.
+  await rpc(runtime, token, 'file.offer', { clientOfferId: uuid(), name: 'report.pdf', size: 2048 })
+  r = await rpc(runtime, token, 'notifications.pull', { afterSeq: cursor0 })
+  assert.equal(r.json.result.items.length, 1)
+  assert.equal(r.json.result.items[0].kind, 'file'); assert.match(r.json.result.items[0].body, /report\.pdf/)
+  await fs.writeFile(path.join(work, 'pic.png'), Buffer.from('x'))
+  const rootId = runtime.ws.list()[0].rootId
+  await runtime.fileOffers.offerFromPc({ rootId, path: 'pic.png', deviceId })
+  r = await rpc(runtime, token, 'notifications.pull', { afterSeq: cursor0 })
+  assert.equal(r.json.result.items.length, 2)
+  assert.equal(r.json.result.items[1].title, '电脑想发送文件')
+  assert.equal(r.json.result.items[1].deviceId, undefined)
+
+  // A finished turn becomes a short AI-summarised notification.
+  const cursor1 = r.json.result.cursor
+  dsh.addSession('s_turn', { title: '代码修复', cwd: work })
+  dsh.appendRaw('s_turn', 'assistant/message', { turn: 1, step: 1, message: { id: 'm1', content: [{ type: 'text', text: '我修复了登录页的错误，并补充了自动化测试。' }] } }, { emit: false })
+  dsh.appendRaw('s_turn', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await waitFor(async () => {
+    const x = await rpc(runtime, token, 'notifications.pull', { afterSeq: cursor1 })
+    return x.json.result.items.some(n => n.kind === 'turn')
+  })
+  r = await rpc(runtime, token, 'notifications.pull', { afterSeq: cursor1 })
+  const turnNote = r.json.result.items.find(n => n.kind === 'turn')
+  assert.equal(turnNote.title, '对话已完成 · 代码修复')
+  assert.equal(turnNote.body, '已完成代码改动，建议下一步验证。')
+  assert.equal(turnNote.sessionId, 's_turn')
+  assert.equal(llmCalls.length, 1)
+  assert.equal(llmCalls[0].provider, 'deepseek'); assert.equal(llmCalls[0].model, 'deepseek-chat')
+  assert.match(llmCalls[0].messages[0].content[0].text, /登录页的错误/)
+
+  // Another phone gets its own stream, not this phone's notifications.
+  const other = await pairDevice(runtime, { name: 'Other Phone' })
+  r = await rpc(runtime, other.token, 'notifications.pull', { afterSeq: 0 })
+  assert.equal(r.json.result.items.some(n => n.title.includes('代码修复')), false)
+})
+
+test('health exposes the paired computer avatar best-effort (v2.4.0)', async t => {
+  const { runtime, base } = await setup({ hubAvatar: { get: async () => ({ version: 'v1', dataUrl: 'data:image/png;base64,AA==' }) } })
+  t.after(async () => { await closeRuntime(runtime); await fs.rm(base, { recursive: true, force: true }) })
+  const phone = await pairDevice(runtime)
+  let r = await rpc(runtime, phone.token, 'health')
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.json.result.hub.avatar, { version: 'v1', dataUrl: 'data:image/png;base64,AA==' })
+  assert.equal(r.json.result.hub.deviceId, runtime.store.data.hub.deviceId)
+
+  // A failing provider must never break health or leak an error.
+  runtime.lan.avatar = { get: async () => { throw new Error('registry unavailable') } }
+  r = await rpc(runtime, phone.token, 'health')
+  assert.equal(r.status, 200)
+  assert.equal(r.json.result.hub.avatar, undefined)
+  r = await rpc(runtime, phone.token, 'health')
+  assert.equal(r.status, 200)
 })

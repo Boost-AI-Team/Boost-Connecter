@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | 2.0.0 |
+| 文档版本 | 2.4.0 |
 | 协议主版本 | `1`（请求头 `X-Boost-Protocol: 1`） |
-| 状态 | 2.0.0：完成双向直传文件——接收方确认、默认 Downloads、可选保持原目录 |
+| 状态 | 2.4.0：health 可选系统头像；手机首页连接状态与系统头像；聊天页回到底部并跟随 |
 | 目标运行时 | DSH `0.3.0-rc.5`（已在该版本运行时核对相关 Host API） |
 | 工作目录 | `D:\Boost\Boost-Connecter` |
 | 对应计划 | `C:\Users\Sadli\OneDrive\Desktop\plan.md` |
@@ -689,7 +689,8 @@ body `{}`。`result`: `{revokedCount, revokedAt}`。见 4.3。
 {
   "server": { "name": "boost-connecter", "version": "0.1.0", "dshVersion": "0.3.0-rc.5" },
   "protocol": { "version": 1, "minSupported": 1 },
-  "hub": { "deviceId": "0f3f6e8e-6a0c-4b8c-9d1e-7b2f4a6c8d10", "name": "DESKTOP-DEV" },
+  "hub": { "deviceId": "0f3f6e8e-6a0c-4b8c-9d1e-7b2f4a6c8d10", "name": "DESKTOP-DEV",
+           "avatar": { "version": "e6ac68e8aac36c6b", "dataUrl": "data:image/jpeg;base64,…" } },
   "time": 1770000000123,
   "capabilities": ["session.history", "sse", "upload.sha256", "approval-owner"],
   "workspaceRoots": [ { "rootId": "r_7f3a1c2e", "label": "Boost-Connecter" } ],
@@ -720,6 +721,7 @@ body `{}`。`result`: `{revokedCount, revokedAt}`。见 4.3。
 - `health` 需要永久 token（安全基线 2），不暴露给未配对设备。
 - 手机每次建连/重连成功后（打开会话前）可调 `health`：**必须**比较 `result.hub.deviceId` 与本地保存的配对记录 `hub.deviceId`；不一致 → 立即清除本地该地址的 token、断开、提示“不是已配对的电脑，请重新扫码”。这条检查只能发现“连错/被替换的显式身份”，不能替代 TLS（明文环境下主动中间人可伪造响应；属于第 2.4 节残余风险）。
 - `limits` 为本次服务端当前生效值，客户端必须以返回值为准；缺失字段用文档默认值。
+- v2.4.0 起 `hub` 可带可选字段 `avatar: {version, dataUrl}`：已配对电脑当前 Windows 用户的系统账户头像（`dataUrl` 为 `image/jpeg`、`image/png` 或 `image/webp` 的 data URL；`version` 为图片内容 SHA-256 前 16 位十六进制）。仅当电脑能读到自定义账户图片时才出现，未设置头像、非 Windows 主机或旧版插件不返回该字段。客户端把它作为“已配对电脑”卡片头像的缓存（按 `version`/内容更新），字段缺失、data URL 无法解码或加载失败 MUST 回退到名称首字母头像；它属于可忽略的展示性字段，不参与身份校验（身份校验仍只看 `hub.deviceId`）。旧客户端 MUST 忽略未知的 `avatar` 字段。
 
 ### 8.2 `session.list`
 
@@ -1356,15 +1358,19 @@ params：`{ "sessionId": "...", "approvalId": "apr_...", "decision": "allow" | "
 ### 11.5 用户问题 / 电脑控制等权限审批（v1.8.0）
 
 - 除 `approval/request` 工具审批外，插件还桥接 DSH `user-questions/request` waterfall。DSH 电脑控制（`dsh-cua`）的应用访问/系统键鼠控制授权、计划审阅、`ask_user` 等请求都通过此通道到达手机。
-- 仅当该会话的 `approvalOwner` 是 `remote:<当前设备>` 且设备有效时，插件才接管问题并发送给手机；`desktop` 归属、无会话归属或当前设备无效时调用 `next()`，由桌面原有 UI 正常处理。
+- 带 `intent` 的权限类请求（电脑控制同意、计划审阅）仅当该会话的 `approvalOwner` 是 `remote:<当前设备>` 且设备有效时才接管；`desktop` 归属、无会话归属或当前设备无效时调用 `next()`，由桌面原有 UI 正常处理。
+- **v2.2 智能体提问**：不带 `intent` 的普通问题（DSH `ask_user_question`）是给"人"的提问，不再要求先开启该会话的手机审批：只要存在有效的已配对设备就由手机接管（优先当前有 SSE 连接的设备，否则第一台 active 设备）；没有任何设备时回退 `next()` 走桌面 UI。因此桌面归属会话的智能体提问也会显示在手机上。
+- **v2.2 定时提问**：`ask_user_question` 默认带超时（`req.wait.timed === true`）。前台等待超时时插件以 DSH 传入的 abort reason（`ASK_TIMED_OUT`）拒绝 waterfall，DSH 工具因此得到 `{pending:true, callId}` 并把问题保留为可继续回答；插件把该问题标记为 `continued:true` 并在手机上再保留 30 分钟。期间 `session.answerQuestion` 通过 DSH `ctx.userQuestions.answer(agent, callId, {answers})` 投递迟到回答（agent steer），成功后照常广播 `question.resolved`。等待期内回答仍走原 waterfall 返回值。
 - 接管的请求快照加入 `SessionRuntimeView.pendingQuestions`，同时向拥有设备发送 ephemeral 帧：
   - `question.requested`：`{type, questionId, sessionId, questions:[{id, question, detail?, header?, options?:[{label,description?}], multiSelect?, intent?}], requestedAt, expiresAt}`。`intent` 原样安全裁剪自 DSH，例如 `{kind:"approval", approve:"Allow", reject:"Deny", remember?, subject?, display:{question:{en,zh}, detail?, approve?}}`；`display.question/detail` 用于本地化标题与说明，`approve/reject/remember` 是必须原样回传的选项标签，不是自行生成的文案。
   - `question.resolved`：`{type, questionId, sessionId, outcome, resolvedBy, resolvedAt}`；收到后移除该卡片，不再次提交。
 - `session.answerQuestion`（永久 token）：params `{sessionId, questionId, answers:[{id, selected:[label...], custom?:string}]}`。`answers` 必须按问题原顺序每个问题恰好一条；`selected` 中的标签必须属于该问题 `options`；单选（`multiSelect !== true`）最多一个标签；至少一个标签或 `custom` 非空。`result: {questionId, answered:true}`。成功后以所给标签作为 DSH `AskUserQuestionAnswer` 返回，CUA 只在批准标签精确匹配时才授权；拒绝/超时/撤销返回空选择让调用者失败关闭（不授予）。
-- 错误：`404 question/not_found`；`409 question/already_resolved`；`409 question/not_owned`；非法答案 400 `request/validation_failed`。超时/设备撤销/关机时请求以空选择结束并从 pending 移除，手机随后无法补批。
+- **v2.2** `questions.pending`（永久 token，params `{}`）：返回 `{items:[PendingQuestion...]}`，即当前设备仍可回答的全部问题（跨会话、含 `continued:true` 的定时提问），供 Android 在任意页面全局轮询弹窗显示。
+- 错误：`404 question/not_found`；`409 question/already_resolved`；`409 question/not_owned`；非法答案 400 `request/validation_failed`。非定时/权限类请求超时、设备撤销或关机时以空选择结束并从 pending 移除；定时提问超时后进入 `continued`（见上），30 分钟后或 DSH 报告问题已不可回答时从 pending 移除。
 - Android 聊天页在审批/系统卡片区域显示 `pendingQuestions`：
   - `intent.kind=="approval"` 且含唯一问题时显示「权限申请」卡片：优先中文 `display.question/detail`，有 `subject.name` 时显示对象；主按钮「同意」回传 `intent.approve`，次按钮「拒绝」回传 `intent.reject`；`intent.remember.approve/reject` 存在时额外提供「始终允许」「始终拒绝」。
   - 其他问题按 `options` 渲染单选/多选 FilterChip，并提交所选标签；没有选项时不显示空提交。
+  - **v2.2** App 级全局弹窗（不再局限于聊天页）：Android 每 1.2s 对各 hub 调 `questions.pending`，在任何页面显示「智能体提问」对话框：选项 FilterChip（支持多选）、每题可选自由文本 `custom`（无选项的题必须填写）、多题一批提交，另有「跳过」（全部 `selected:[]` 且不带 custom）；提交后调 `session.answerQuestion`。
   - 提交中禁用按钮显示进度；错误通过聊天横幅提示；`question.resolved` 或 `history.state.pendingQuestions` 对账后移除。
 
 ### 11.6 安全验收点
@@ -1597,6 +1603,8 @@ Accept-Encoding: identity
 **电脑 → 手机**
 
 1. DSH 设置页「发送文件到手机」面板通过内部 `GET /file-offer/roots`、`GET /file-offer/files?rootId&path` 浏览工作区，选文件 `POST /file-offer/send {rootId,path}`；服务端只接受工作区普通文件（拒绝隐藏 downloads 根/目录/符号链接），创建 `{direction:"to_phone", targetDeviceId, sourceRootId, sourcePath, name,size,relativeDir,state:"pending"}`。
+   - **v2.1 电脑端小窗（仅内部桥接，不改变手机侧契约）**：DSH 主界面 `shell.overlay` 悬浮小窗可选择或拖入任意本地文件，经 owner-only `POST /boost-connecter/api/file-offer/upload?name=<name>`（`application/octet-stream`，≤ `maxUploadBytes`）流式写入插件私有 `outbox/`（隐藏根 `r_outbox`），随即生成同样的 `to_phone` offer（`relativeDir:""`，`name` 已清洗，`size` 为实际字节数）；`GET /boost-connecter/api/file-offer/outgoing` 返回最近 PC→手机 offer（`offerId,name,size,state,targetDeviceId,...`）与 `maxUploadBytes` 供小窗显示状态；手机尚未应答时，电脑端可 `POST /file-offer/cancel {offerId}` 撤回为 `cancelled` 并删除暂存字节。手机只看到与工作区文件完全相同的 `incoming` offer。
+   - **v2.2 指定设备与传输进度（内部桥接）**：电脑必须先指定要发送到的手机——`/file-offer/upload?name=<name>&deviceId=<设备id>` 与 `/file-offer/send {rootId,path,deviceId}` 中的 `deviceId` 必填（缺失 400 `request/validation_failed`，非当前 active 设备 404 `device/not_found`），offer 的 `targetDeviceId` 即该设备，只有它能在 `file.offers.incoming` 看到；手机端每个 App 实例只访问所选电脑的 hub 地址（显式选择目标电脑）。`/file-offer/outgoing` 对已接受（`accepted`）的 PC→手机 offer 追加 `transfer:{transferred,total,percent,bytesPerSecond,state:"starting"|"active"|"done"}`（由 LAN 内容的实际发送字节统计得出，完成后 `state:"done"`、`percent:100`、`bytesPerSecond:0`）；`receiving:[{offerId,name,fromDeviceName,transferred,total,percent,bytesPerSecond,state}]` 表示手机→电脑已被接收的上传进度（完成后保留约 2 分钟）。这些字段只用于电脑端悬浮窗。
 2. 手机全局 `DirectFileHost` 轮询 `POST /remote/rpc/file.offers`（约 1.2s），`incoming` 为发给当前设备的 pending offer；屏顶 `AlertDialog` 显示发送方、文件名、大小，默认保存到手机系统 Downloads，`relativeDir` 非空时可选「保持原目录」复选框（默认取手机设置 `file_keep_directory`，默认关=平铺 Downloads）。点「接收」→ `file.acceptOffer {offerId}`；服务端校验 offer 属于当前设备且仍 pending，创建既有 `workspace.download` ticket，返回 `{offer,download:DownloadTicket}`；手机用既有 DownloadWorker 下载，完成后写入 MediaStore `Downloads`（`RELATIVE_PATH=Download[/relativeDir]`）；API 28 及以下写公共 Downloads 目录（需存储权限）。点「拒绝」→ `file.rejectOffer {offerId}`。
 3. 手机接受 PC→手机 offer 时不接受调用方传任意保存路径；`keepDirectory` 仅影响是否保留 `relativeDir`（服务端 `cleanRelativeDir` 过滤 `..`/绝对路径/盘符，仍局限于系统 Downloads）。
 
@@ -1605,6 +1613,13 @@ Accept-Encoding: identity
 - 所有 offer RPC 都要求永久 token 并绑定设备；设备撤销时未决 offer 置 `cancelled`。错误：`404 file/offer_not_found`、`409 file/offer_not_pending`、`410 file/offer_expired`；非法字段 400 `request/validation_failed`。
 - 接收方窗口为置顶模态询问：电脑用 `shell.overlay`（最顶层 mask + dialog，所有 DSH 页面可见，800ms 轮询）；手机用 app 级 `AlertDialog`（位于 NavHost 之上，任何页面可见）。未决时不得自动接收；过期/取消后提示并关闭。
 - 设置页 `fileKeepDirectory`（手机侧）与内部 `/file-settings`（电脑侧）只是每个新 offer 的默认值；每次接收窗口都可临时勾选覆盖。两处默认均为 false → 文件平铺保存到 `Downloads`。
+
+### 12.6 桌面通知与接收窗口置顶（v2.3.0）
+
+- **电脑接收文件置顶 + Toast**：当存在 `direction:"to_pc"` 且 `state:"pending"` 的 offer 时，电脑端恢复并显示 DSH 窗口、切到前台并临时设为置顶（Windows，`src/window-focus.js`），同时以 AppUserModelID `com.deepseek.dsh` 发送原生 Windows Toast（标题「手机想发送文件到电脑」，正文含文件名、大小与「在 DSH 窗口中点击接收或拒绝」）；接收/拒绝/过期/设备撤销后取消置顶。重启时仍 pending 的 offer 同样触发。
+- **`notifications.pull`（永久 token）**：params `{afterSeq?:number}` → `result:{items:[{seq,kind,title,body,createdAt,sessionId?}],cursor}`。`kind ∈ {turn, permission, file, question}`；不含 `afterSeq` 的首次调用只返回 `cursor`（不重放旧通知）。每个设备只能拉取发给自己的通知；内存保留 12 小时、最多 200 条；`seq` 全局递增，`cursor` 为服务端当前最大 seq。
+- 产生时机：`turn/end` → 取最近一条 `assistant/message` 的文本，用 DSH 默认模型（`llm.stream`，短中文 system prompt）生成一句 ≤60 字摘要作为 `body`（模型不可用时退化为纯文本截取 80 字），`title` 为 `对话已完成 · <会话标题>`（aborted→对话已中断，error→对话出错）；`approval/request` → `kind:permission`，`title:"申请权限"`，`body` 为工具名+原因；`user-questions/request`（被接管）→ `kind:question`，`title:"智能体提问"`，`body` 为首个问题文本；文件 offer（双向）→ `kind:file`。
+- 手机端设置项「通知 · 是否通知」（默认开；Android 13+ 开启时申请 `POST_NOTIFICATIONS`）：开启后每 1.2s 对各 hub 调 `notifications.pull`（游标按 hub 持久化；首次 `afterSeq` 省略用于 bootstrap），把新条目发为系统通知（渠道 `boost_notifications`，BigTextStyle，点击打开 App）。关闭后不再拉取/提醒。
 
 ## 13. 客户端持久化、断点续传与进程被杀恢复
 
@@ -2346,3 +2361,6 @@ Content-Type: application/json; charset=utf-8
 | 1.7.0 | 2026-12-26 | 新增 `session.queue` / `session.updateQueue`；`SessionRuntimeView.state.queue` 与 SSE `queue.updated` 实时下发 DSH 队列；Android 聊天页显示排队面板，支持「立即发送」（steer）和「移除」，发送后自动校准队列并隐藏重复的乐观气泡。 |
 | 1.8.0 | 2026-12-26 | 桥接 DSH `user-questions/request`（电脑控制应用访问/系统键鼠授权、计划审阅、ask_user）；新增 `question.requested` / `question.resolved` ephemeral 帧、`SessionRuntimeView.pendingQuestions`、`session.answerQuestion`；Android 聊天页显示「权限申请」卡片，支持同意、拒绝、始终允许/拒绝及通用选项问题。 |
 | 2.0.0 | 2026-12-26 | 新增双向直传文件 offer：`file.offer` / `file.offers` / `file.offerStatus` / `file.acceptOffer` / `file.rejectOffer` / `file.cancelOffer` 与内部 `/boost-connecter/api/file-offer*`；电脑与手机接收方都必须点「接收」；默认保存到 Downloads，可勾选/设置默认保持原目录；电脑用全局置顶 `shell.overlay`，手机用 app 级 `AlertDialog`；电脑设置页增加「发送文件到手机」工作区文件选择面板。 |
+| 2.3.0 | 2026-12-26 | 新增 `notifications.pull`（电脑活动通知：对话结束 AI 摘要、申请权限、文件、智能体提问）；手机设置新增「是否通知」开关与系统通知；电脑接收文件申请时恢复/前台显示并临时置顶 DSH 窗口。 |
+| 2.4.0 | 2026-12-26 | `health` 新增可选 `hub.avatar{version,dataUrl}`（电脑 Windows 系统账户头像，读不到则缺省）；Android 首页已配对电脑卡片改为显示系统头像（回退首字母）与实时「已连接/未连接」状态徽标，移除「已配对」标签与「检查连接」按钮；聊天页新增右下角「回到底部并跟随对话」按钮，流式输出自动跟随，用户上滑后暂停跟随。 |
+| 2.2.0 | 2026-12-26 | ① 智能体提问手机显示：无 `intent` 的 `ask_user_question` 在存在配对设备时一律路由到手机（无需先开手机审批）；新增 `questions.pending` RPC；定时提问超时后进入 `continued` 并支持 `userQuestions.answer` 迟到回答；`question.continued` ephemeral 帧。② 文件直传必须指定目标设备：`file.offer` 由手机经所选电脑的 hub 发送（App 内显式选择电脑）；电脑→手机的内部 `/file-offer/upload?name&deviceId` 与 `/file-offer/send {rootId,path,deviceId}` 必须带 `deviceId`，缺失 400、非 active 404 `device/not_found`。③ 传输建立后显示速度与百分比：内部 `/file-offer/outgoing` 为已接受的 `to_phone` offer 附 `transfer:{transferred,total,percent,bytesPerSecond,state}`，并新增 `receiving:[...]` 表示手机→电脑的上传进度；Android 接收/发送对话框与工作区传输卡片实时显示百分比、速度与字节数。 |

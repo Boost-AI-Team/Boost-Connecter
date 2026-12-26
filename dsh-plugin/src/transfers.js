@@ -33,6 +33,69 @@ export class Transfers {
     this.now = now
     this.tickets = new Map()
     this.mutex = { tails: new Map() }
+    // Live throughput samples for the desktop transfer window. Keys are
+    // transfer ids; values never leave this process except as rate snapshots.
+    this.dlState = new Map()
+    this.ulState = new Map()
+  }
+
+  _noteProgress(state, id, bytes, extra = {}) {
+    const now = this.now()
+    let p = state.get(id)
+    if (!p || p.reset) {
+      state.set(id, p = { bytes: 0, samples: [], ...extra })
+    } else Object.assign(p, extra)
+    if (bytes > p.bytes) p.bytes = bytes
+    p.samples.push({ t: now, b: p.bytes })
+    const cutoff = now - 3000
+    while (p.samples.length > 2 && p.samples[0].t < cutoff) p.samples.shift()
+    p.updatedAt = now
+    return p
+  }
+
+  _rateOf(p) {
+    if (!p || p.samples.length < 2) return 0
+    const first = p.samples[0], last = p.samples[p.samples.length - 1]
+    const dt = (last.t - first.t) / 1000
+    if (!(dt > 0)) return 0
+    return Math.max(0, Math.round((last.b - first.b) / dt))
+  }
+
+  _snapshot(transferred, total, bytesPerSecond, done, state) {
+    const percent = total > 0 ? Math.max(0, Math.min(100, Math.floor((transferred / total) * 100))) : (done ? 100 : 0)
+    return { transferred, total, percent, bytesPerSecond: done ? 0 : bytesPerSecond, state }
+  }
+
+  /** Called by the LAN download stream for every chunk handed to the socket. */
+  noteDownloadBytes(transferId, position) {
+    this._noteProgress(this.dlState, transferId, position)
+  }
+
+  /** Snapshot for a download ticket, or null when the ticket no longer exists. */
+  getDownloadProgress(transferId) {
+    const ticket = this.tickets.get(transferId)
+    if (!ticket) return null
+    const p = this.dlState.get(transferId)
+    const done = ticket.size === 0 || (p && p.bytes >= ticket.size)
+    return this._snapshot(p ? Math.min(ticket.size, p.bytes) : 0, ticket.size, done ? 0 : this._rateOf(p),
+      done, done ? 'done' : (p && p.bytes > 0 ? 'active' : 'starting'))
+  }
+
+  _noteUpload(rec) {
+    const total = rec.size
+    const done = rec.state === 'completed' || (total === 0 && rec.state !== 'cancelled' && rec.state !== 'expired')
+    return this._noteProgress(this.ulState, rec.transferId, rec.offset ?? 0, { total })
+  }
+
+  /** Snapshot for an upload session (phone -> PC), or null when unknown. */
+  getUploadProgress(transferId) {
+    const rec = this.store.data.uploads[transferId]
+    if (!rec) return null
+    const p = this.ulState.get(transferId)
+    const done = rec.state === 'completed'
+    const failed = rec.state === 'expired' || rec.state === 'cancelled'
+    return this._snapshot(Math.max(rec.offset ?? 0, p ? Math.min(rec.size, p.bytes) : 0), rec.size,
+      done || failed ? 0 : this._rateOf(p), done, done ? 'done' : failed ? 'failed' : ((rec.offset ?? 0) > 0 ? 'active' : 'starting'))
   }
 
   async runLocked(key, fn) {
@@ -325,6 +388,7 @@ export class Transfers {
         await fsp.truncate(part, prev.offset).catch(() => {})
         throw new BoostError('server/internal', 'failed to commit upload offset')
       }
+      this._noteUpload(rec)
       return {
         transferId: rec.transferId, state: rec.state, offset: rec.offset, size: rec.size,
         allBytesReceived: rec.state === 'received',
@@ -424,6 +488,7 @@ export class Transfers {
       rec.finalSha256 = finalSha
       rec.mtimeMs = Number(fst.mtimeMs)
       try { await this.store.save() } catch { throw new BoostError('server/internal', 'failed to record completed upload') }
+      this._noteUpload(rec)
       await fsp.rm(part, { force: true }).catch(() => {})
       return this._completion(rec)
     })

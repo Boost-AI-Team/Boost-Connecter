@@ -12,7 +12,7 @@ test('UDP discovery answers only well-formed nonce requests with metadata-only a
   const base = await tempDir()
   const runtime = new Runtime(new FakeDsh().ctx, {
     lanPort: 0, controlPort: 0, workspaceRoots: [base], dataDir: path.join(base, 'data'),
-    discovery: true, udpDiscovery: true, mdns: false, hubName: 'Discover Hub',
+    discovery: true, udpDiscovery: true, mdns: false, hubName: 'Discover Hub', noAvatar: true,
   })
   await runtime.start()
   t.after(async () => { await closeRuntime(runtime); await fs.rm(base, { recursive: true, force: true }) })

@@ -1,6 +1,9 @@
 import { BoostError } from './errors.js'
 import { newApprovalId } from './auth.js'
 
+/** How long a timed ask_user_question stays answerable on the phone after its foreground wait. */
+const QUESTION_CONTINUED_TTL_MS = 30 * 60_000
+
 /**
  * Public, path-free view of DSH's live inbox queue. Context injection items
  * are not human queued prompts and stay private to the host.
@@ -85,7 +88,8 @@ function publicQuestions(questions) {
  * Ownership is process memory only and resets to desktop on every start.
  */
 export class ApprovalBridge {
-  constructor({ store, events, config, now = Date.now, log = () => {} }) {
+  constructor({ store, events, config, notify = () => {}, now = Date.now, log = () => {} }) {
+    this.notify = notify
     this.store = store
     this.events = events
     this.config = config
@@ -97,6 +101,18 @@ export class ApprovalBridge {
     this.recent = new Map()
     this.pendingQuestions = new Map()
     this.questionRecords = new Map()
+    // Resolved lazily from the host context; used to deliver a late answer to a
+    // timed ask_user_question that already returned its `pending` result.
+    this.getUserQuestions = null
+  }
+
+  /** Online paired device, else any active paired device; null when none is paired. */
+  _askDevice() {
+    const active = this.store.data.devices.filter(d =>
+      !d.revokedAt && d.generation === this.store.data.authGeneration)
+    if (active.length === 0) return null
+    const online = active.find(d => { try { return this.events?.connectedToken?.(d.tokenId) === true } catch { return false } })
+    return online ?? active[0]
   }
 
   isDeviceActive(deviceId) {
@@ -162,6 +178,12 @@ export class ApprovalBridge {
     }
     if (!rec.settled) {
       this.events.broadcastEphemeral(sessionId, { type: 'approval.requested', ...this.publicApproval(rec) }, rec.ownerDeviceId)
+      try {
+        this.notify({
+          kind: 'permission', title: '申请权限',
+          body: rec.toolName + (rec.reason ? ' · ' + rec.reason.slice(0, 140) : ''), sessionId,
+        })
+      } catch {}
     }
     return await promise
   }
@@ -224,27 +246,56 @@ export class ApprovalBridge {
     return {
       questionId: rec.questionId, sessionId: rec.sessionId, questions: rec.questions,
       requestedAt: rec.requestedAt, expiresAt: rec.expiresAt,
+      ...(rec.phase === 'continued' ? { continued: true } : {}),
     }
   }
 
+  /** Everything still answerable on this phone, across all sessions (any app page). */
+  pendingQuestionsForDevice(deviceId) {
+    return [...this.pendingQuestions.values()]
+      .filter(q => q.ownerDeviceId === deviceId && !q.settled)
+      .sort((a, b) => a.requestedAt - b.requestedAt || (a.questionId < b.questionId ? -1 : 1))
+      .map(q => this.publicQuestion(q))
+  }
+
   /**
-   * DSH `user-questions/request` waterfall. Computer-use application/system
-   * input consent and plan-review questions arrive here. Only sessions whose
-   * approval owner is this phone are claimed; desktop-owned sessions fall
-   * through to the normal DSH UI.
+   * DSH `user-questions/request` waterfall.
+   *
+   * - Computer-use consent / plan review (questions carrying an `intent`) are
+   *   claimed only for sessions whose approval owner is this phone.
+   * - Ordinary agent questions (`ask_user_question`, no intent) are shown on
+   *   the phone even when approvals stay on the desktop: the phone is the
+   *   answerer as long as a paired device exists; otherwise the request falls
+   *   through to DSH's own desktop UI.
+   * - A timed `ask_user_question` (`wait.timed`) that expires keeps the record
+   *   answerable: the bridge rejects the foreground wait with the signal's
+   *   reason (DSH turns that into its `pending` result), and a later phone
+   *   answer is delivered through `ctx.userQuestions.answer(agent, callId, …)`.
    */
   async handleQuestionRequest(req, next) {
     const sessionId = String(req?.agent?.id ?? '')
     const owner = this.owners.get(sessionId) ?? { mode: 'desktop' }
-    if (owner.mode !== 'remote' || !this.isDeviceActive(owner.deviceId)) return next()
     const questions = publicQuestions(req?.questions)
     if (questions.length === 0) return next()
+    let targetDeviceId = null
+    if (owner.mode === 'remote') {
+      if (!this.isDeviceActive(owner.deviceId)) return next()
+      targetDeviceId = owner.deviceId
+    } else if (questions.every(q => !q.intent)) {
+      const device = this._askDevice()
+      if (device) targetDeviceId = device.deviceId
+    }
+    if (!targetDeviceId) return next()
+    const wait = req?.wait && typeof req.wait === 'object' && typeof req.wait.callId === 'string'
+      ? { callId: req.wait.callId.slice(0, 256), timed: req.wait.timed === true } : null
     const now = this.now()
     const rec = {
       questionId: 'q_' + newApprovalId().slice(4),
-      sessionId, ownerDeviceId: owner.deviceId, questions,
+      sessionId, ownerDeviceId: targetDeviceId, questions,
       requestedAt: now, expiresAt: now + this.config.approvalTtlMs,
-      settled: false, resolve: null, timer: null, signal: req.signal, abort: null,
+      settled: false, phase: 'waiting', resolve: null, reject: null,
+      timer: null, signal: req.signal, abort: null, wait,
+      agent: req.agent ?? null,
     }
     this.pendingQuestions.set(rec.questionId, rec)
     this.questionRecords.set(rec.questionId, rec)
@@ -252,21 +303,69 @@ export class ApprovalBridge {
       const oldest = [...this.questionRecords.values()].sort((a, b) => a.requestedAt - b.requestedAt).slice(0, this.questionRecords.size - 256)
       for (const item of oldest) this.questionRecords.delete(item.questionId)
     }
-    const promise = new Promise(resolve => { rec.resolve = resolve })
-    rec.timer = setTimeout(() => { this._settleQuestion(rec, 'timeout', 'timeout') }, this.config.approvalTtlMs)
+    const promise = new Promise((resolve, reject) => { rec.resolve = resolve; rec.reject = reject })
+    // Timed waits end through DSH's abort signal, which carries the timeout
+    // reason. The long timer here is only a safety net for abandoned records.
+    rec.timer = setTimeout(() => { this._expireQuestion(rec) }, rec.wait?.timed ? 24 * 60 * 60_000 : this.config.approvalTtlMs)
     rec.timer.unref?.()
     if (req.signal) {
-      if (req.signal.aborted) {
-        this._settleQuestion(rec, 'cancelled', 'aborted')
-      } else {
-        rec.abort = () => { this._settleQuestion(rec, 'cancelled', 'aborted') }
-        req.signal.addEventListener('abort', rec.abort, { once: true })
-      }
+      rec.abort = () => { this._abortQuestion(rec) }
+      if (req.signal.aborted) rec.abort()
+      else req.signal.addEventListener('abort', rec.abort, { once: true })
     }
-    if (!rec.settled) {
+    if (!rec.settled && rec.phase === 'waiting') {
       this.events.broadcastEphemeral(sessionId, { type: 'question.requested', ...this.publicQuestion(rec) }, rec.ownerDeviceId)
+      try {
+        const first = rec.questions[0] || {}
+        this.notify({
+          kind: 'question', title: '智能体提问',
+          body: String(first.question || '').slice(0, 180), sessionId, deviceId: rec.ownerDeviceId,
+        })
+      } catch {}
     }
     return await promise
+  }
+
+  /** Foreground wait ended before an answer (usually a timed question's timeout). */
+  _abortQuestion(rec) {
+    if (rec.settled) return
+    if (rec.wait?.timed) {
+      // Keep the record answerable on the phone; DSH marks the call continued
+      // after our rejection and accepts a late answer through userQuestions.answer.
+      rec.phase = 'continued'
+      rec.expiresAt = this.now() + QUESTION_CONTINUED_TTL_MS
+      if (rec.timer) clearTimeout(rec.timer)
+      rec.timer = setTimeout(() => { this._expireQuestion(rec) }, QUESTION_CONTINUED_TTL_MS)
+      rec.timer.unref?.()
+      if (rec.signal && rec.abort) rec.signal.removeEventListener('abort', rec.abort)
+      rec.abort = null
+      const reject = rec.reject
+      rec.reject = null
+      rec.resolve = null
+      const reason = rec.signal && rec.signal.reason !== undefined
+        ? rec.signal.reason
+        : Object.assign(new Error('ask_user_question timed out before the user answered'), { name: 'UserQuestionError', code: 'ASK_TIMED_OUT' })
+      if (reject) reject(reason)
+      if (!rec.settled) {
+        this.events.broadcastEphemeral(rec.sessionId, { type: 'question.continued', ...this.publicQuestion(rec) }, rec.ownerDeviceId)
+      }
+      return
+    }
+    this._settleQuestion(rec, 'cancelled', 'aborted')
+  }
+
+  /** Timer: blocking questions time out as before; continued ones are dropped after their TTL. */
+  _expireQuestion(rec) {
+    if (rec.settled) return
+    if (rec.phase === 'continued') {
+      this._dropQuestion(rec, 'expired', 'timeout')
+      return
+    }
+    if (rec.wait?.timed) {
+      this._dropQuestion(rec, 'cancelled', 'aborted')
+      return
+    }
+    this._settleQuestion(rec, 'timeout', 'timeout')
   }
 
   _settleQuestion(rec, outcome, resolvedBy, answers) {
@@ -275,22 +374,51 @@ export class ApprovalBridge {
     rec.outcome = outcome
     rec.resolvedBy = resolvedBy
     rec.resolvedAt = this.now()
-    if (rec.timer) clearTimeout(rec.timer)
+    if (rec.timer) { clearTimeout(rec.timer); rec.timer = null }
     if (rec.signal && rec.abort) rec.signal.removeEventListener('abort', rec.abort)
+    rec.abort = null
     this.pendingQuestions.delete(rec.questionId)
     this.events.broadcastEphemeral(rec.sessionId, {
       type: 'question.resolved', questionId: rec.questionId, sessionId: rec.sessionId,
       outcome, resolvedBy, resolvedAt: rec.resolvedAt,
     }, rec.ownerDeviceId)
-    if (rec.resolve) {
-      rec.resolve({
+    const resolve = rec.resolve
+    rec.resolve = null
+    rec.reject = null
+    if (resolve) {
+      resolve({
         answers: answers ?? rec.questions.map(q => ({ id: q.id, selected: [] })),
       })
     }
     return true
   }
 
-  answerQuestion(deviceId, params = {}) {
+  /** Remove a waiting/continued question without resolving a foreground wait with answers. */
+  _dropQuestion(rec, outcome, resolvedBy) {
+    if (rec.settled) return false
+    rec.settled = true
+    rec.outcome = outcome
+    rec.resolvedBy = resolvedBy
+    rec.resolvedAt = this.now()
+    if (rec.timer) { clearTimeout(rec.timer); rec.timer = null }
+    if (rec.signal && rec.abort) rec.signal.removeEventListener('abort', rec.abort)
+    rec.abort = null
+    this.pendingQuestions.delete(rec.questionId)
+    const reject = rec.reject
+    rec.reject = null
+    rec.resolve = null
+    if (reject) {
+      const reason = Object.assign(new Error('ask_user_question was cancelled before the user answered'), { name: 'UserQuestionError', code: 'ASK_ABORTED' })
+      try { reject(reason) } catch {}
+    }
+    this.events.broadcastEphemeral(rec.sessionId, {
+      type: 'question.resolved', questionId: rec.questionId, sessionId: rec.sessionId,
+      outcome, resolvedBy, resolvedAt: rec.resolvedAt,
+    }, rec.ownerDeviceId)
+    return true
+  }
+
+  async answerQuestion(deviceId, params = {}) {
     if (typeof params.sessionId !== 'string' || typeof params.questionId !== 'string' || !Array.isArray(params.answers)) {
       throw new BoostError('request/validation_failed', 'sessionId, questionId and answers are required')
     }
@@ -333,6 +461,23 @@ export class ApprovalBridge {
         ...(custom ? { custom } : {}),
       })
     }
+    if (rec.phase === 'continued') {
+      // The timed foreground wait is over; deliver the late answer through the
+      // user-questions service so DSH steers it into the agent as a reply.
+      let delivered = false
+      try {
+        const service = typeof this.getUserQuestions === 'function' ? this.getUserQuestions() : null
+        if (service && typeof service.answer === 'function' && rec.agent && rec.wait?.callId) {
+          delivered = service.answer(rec.agent, rec.wait.callId, { answers }) === true
+        }
+      } catch {}
+      if (!delivered) {
+        this._dropQuestion(rec, 'expired', 'system')
+        throw new BoostError('question/not_found', 'question is no longer answerable')
+      }
+      this._settleQuestion(rec, 'answered', 'device')
+      return { questionId: rec.questionId, answered: true }
+    }
     this._settleQuestion(rec, 'answered', 'device', answers)
     return { questionId: rec.questionId, answered: true }
   }
@@ -366,7 +511,9 @@ export class ApprovalBridge {
       if (rec.ownerDeviceId === deviceId) this._settle(rec, 'unavailable', 'revoked')
     }
     for (const rec of [...this.pendingQuestions.values()]) {
-      if (rec.ownerDeviceId === deviceId) this._settleQuestion(rec, 'cancelled', 'revoked')
+      if (rec.ownerDeviceId !== deviceId) continue
+      if (rec.phase === 'waiting' && !rec.wait?.timed) this._settleQuestion(rec, 'cancelled', 'revoked')
+      else this._dropQuestion(rec, 'cancelled', 'revoked')
     }
     for (const [sessionId, owner] of this.owners) {
       if (owner.mode === 'remote' && owner.deviceId === deviceId) this.owners.set(sessionId, { mode: 'desktop' })
@@ -375,6 +522,9 @@ export class ApprovalBridge {
 
   shutdown() {
     for (const rec of [...this.pending.values()]) this._settle(rec, 'unavailable', 'system')
-    for (const rec of [...this.pendingQuestions.values()]) this._settleQuestion(rec, 'cancelled', 'system')
+    for (const rec of [...this.pendingQuestions.values()]) {
+      if (rec.phase === 'waiting' && !rec.wait?.timed) this._settleQuestion(rec, 'cancelled', 'system')
+      else this._dropQuestion(rec, 'cancelled', 'system')
+    }
   }
 }

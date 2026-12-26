@@ -12,7 +12,7 @@ const RPC_METHODS = new Set([
   'session.options', 'session.selectModel',
   'session.workspaces',
   'session.queue', 'session.updateQueue',
-  'session.answerQuestion',
+  'session.answerQuestion', 'questions.pending', 'notifications.pull',
   'file.offer', 'file.offerStatus', 'file.offers', 'file.acceptOffer', 'file.rejectOffer',
   'file.cancelOffer',
 ])
@@ -36,7 +36,9 @@ function contentDisposition(name) {
  * whitelisted operation and never proxies arbitrary traffic.
  */
 export class LanServer {
-  constructor({ config, store, devices, approvals, sessions, workspaceRpc, workspaces, transfers, fileOffers, hub, now = Date.now, log = () => {} }) {
+  constructor({ config, store, devices, approvals, sessions, workspaceRpc, workspaces, transfers, fileOffers, hub, notifier = null, avatar = null, now = Date.now, log = () => {} }) {
+    this.notifier = notifier
+    this.avatar = avatar
     this.config = config
     this.store = store
     this.devices = devices
@@ -427,10 +429,12 @@ export class LanServer {
     switch (method) {
       case 'health': {
         const hub = this.store.data.hub
+        let avatar = null
+        try { avatar = await this.avatar?.get?.() } catch { avatar = null }
         return {
           server: { name: 'boost-connecter', version: this.config.version, dshVersion: this.config.dshVersion },
           protocol: { version: 1, minSupported: 1 },
-          hub: { deviceId: hub.deviceId, name: hub.name },
+          hub: { deviceId: hub.deviceId, name: hub.name, ...(avatar?.dataUrl ? { avatar: { version: avatar.version, dataUrl: avatar.dataUrl } } : {}) },
           time: this.now(),
           capabilities: ['session.history', 'sse', 'upload.sha256', 'approval-owner'],
           workspaceRoots: this.ws.list(),
@@ -447,7 +451,9 @@ export class LanServer {
       case 'session.workspaces': return await this.sessions.workspaceOptions()
       case 'session.queue': return await this.sessions.queue(params)
       case 'session.updateQueue': return await this.sessions.updateQueue(params)
-      case 'session.answerQuestion': return this.approvals.answerQuestion(rec.deviceId, params)
+      case 'session.answerQuestion': return await this.approvals.answerQuestion(rec.deviceId, params)
+      case 'questions.pending': return { items: this.approvals.pendingQuestionsForDevice(rec.deviceId) }
+      case 'notifications.pull': return this.notifier ? this.notifier.pull(rec.deviceId, params?.afterSeq) : { items: [], cursor: 0 }
       case 'file.offer': return await this.fileOffers.offerFromPhone(rec.deviceId, params)
       case 'file.offerStatus': return await this.fileOffers.offerStatus(rec.deviceId, params)
       case 'file.offers': return await this.fileOffers.listForPhone(rec.deviceId, params)
@@ -513,11 +519,20 @@ export class LanServer {
     }
     if (partial) headers['Content-Range'] = `bytes ${start}-${end}/${size}`
     res.writeHead(status, headers)
-    if (length === 0) { res.end(); await close(); return }
+    if (length === 0) {
+      this.transfers.noteDownloadBytes(transferId, size)
+      res.end(); await close(); return
+    }
     const stream = fh.createReadStream({ start, end, autoClose: true })
     closed = true // the stream owns the fd from here on
     stream.on('error', () => { try { res.destroy() } catch {} })
     res.on('close', () => { if (!stream.destroyed) stream.destroy() })
+    // Progress for the desktop transfer window: absolute file position reached.
+    let position = start
+    stream.on('data', chunk => {
+      position += chunk.length
+      try { this.transfers.noteDownloadBytes(transferId, position) } catch {}
+    })
     stream.pipe(res)
   }
 }

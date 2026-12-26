@@ -26,10 +26,22 @@ export class WorkspaceRpc {
     this.now = now
   }
 
+  /**
+   * Phone-facing workspace calls may only address roots that workspace.list
+   * advertises. Hidden host roots (r_downloads, r_outbox staging) are resolved
+   * internally by the offer/transfer code and must never be reachable here.
+   */
+  _listedRoot(rootId) {
+    if (!this.ws.list().some(r => r.rootId === rootId)) {
+      throw new BoostError('workspace/root_not_found', 'workspace root not found')
+    }
+    return this.ws.get(rootId)
+  }
+
   async list(params = {}) {
     if (params.rootId === undefined || params.rootId === null) return { roots: this.ws.list() }
     if (typeof params.rootId !== 'string') throw new BoostError('request/validation_failed', 'rootId must be a string')
-    const root = this.ws.get(params.rootId)
+    const root = this._listedRoot(params.rootId)
     const wirePath = params.path === undefined || params.path === null ? '' : params.path
     validateWirePath(wirePath, { allowEmpty: true })
     const limit = limitOf(params.limit, 100, 500)
@@ -49,7 +61,7 @@ export class WorkspaceRpc {
       throw new BoostError('request/validation_failed', 'recursive must be boolean')
     }
     const recursive = params.recursive === true
-    const root = this.ws.get(params.rootId)
+    const root = this._listedRoot(params.rootId)
     const wirePath = params.path
     const segments = validateWirePath(wirePath)
     let parent
@@ -93,7 +105,7 @@ export class WorkspaceRpc {
       throw new BoostError('request/validation_failed', 'overwrite must be boolean')
     }
     const overwrite = params.overwrite === true
-    const root = this.ws.get(params.rootId)
+    const root = this._listedRoot(params.rootId)
     const fromSegments = validateWirePath(params.from)
     validateWirePath(params.to)
     const fromP = await this.ws.parentTarget(root, params.from)

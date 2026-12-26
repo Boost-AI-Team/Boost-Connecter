@@ -19,6 +19,9 @@ import { Workspaces } from './src/paths.js'
 import { WorkspaceRpc } from './src/workspace.js'
 import { Transfers } from './src/transfers.js'
 import { FileOffers } from './src/file-offers.js'
+import { Notifier } from './src/notifications.js'
+import { createWindowPin, showDesktopToast } from './src/window-focus.js'
+import { createAccountAvatar } from './src/avatar.js'
 import { ApprovalBridge } from './src/approvals.js'
 import { EventHub } from './src/events.js'
 import { Sessions } from './src/sessions.js'
@@ -106,13 +109,34 @@ class Runtime {
       downloadsReal = await fsp.realpath(downloadsDir)
     } catch {}
     if (downloadsReal) this.ws.byId.set('r_downloads', { rootId: 'r_downloads', label: 'Downloads', rootReal: downloadsReal })
+    // Private staging area for files chosen or dropped in the desktop floating
+    // window. It is a hidden root: never listed by workspace.list and never
+    // reachable from the phone's workspace RPCs (which only know listed roots).
+    const outboxDir = path.join(dataDir, 'outbox')
+    let outboxReal = null
+    try {
+      await fsp.mkdir(outboxDir, { recursive: true })
+      outboxReal = await fsp.realpath(outboxDir)
+    } catch {}
+    if (outboxReal) this.ws.byId.set('r_outbox', { rootId: 'r_outbox', label: 'Outbox', rootReal: outboxReal })
+    this.outboxReal = outboxReal
+    this.notifier = new Notifier()
+    // Tests (and headless hosts) can opt out of the Windows window helper.
+    this.windowPin = raw.noWindowPin === true ? { set() {} } : createWindowPin()
     this.workspaceRpc = new WorkspaceRpc(this.ws)
     this.transfers = new Transfers({ store: this.store, workspaces: this.ws, config: this.config })
     await this.transfers.initRecovery()
     this.fileOffers = new FileOffers({
       store: this.store, workspaces: this.ws, transfers: this.transfers, config: this.config,
-      downloadsRootId: 'r_downloads', log: this.log,
+      downloadsRootId: 'r_downloads', outboxDir: outboxReal, outboxRootId: outboxReal ? 'r_outbox' : undefined,
+      notify: n => this.emitNotification(n), windowPin: mode => this.windowPin.set(mode),
+      // Native Windows toast so the user notices an incoming phone file even if DSH is hidden.
+      desktopToast: (title, body) => { if (raw.noWindowPin !== true) showDesktopToast(title, body) },
+      log: this.log,
     })
+    // A phone -> PC offer that was still pending before this restart gets the
+    // same foreground + topmost treatment as a fresh one.
+    this.fileOffers.syncWindowPin()
 
     let sessions
     this.hub = new EventHub({
@@ -121,7 +145,10 @@ class Runtime {
       runtimeView: async (sessionId, deviceId) => await sessions.runtimeView(sessionId, deviceId),
       log: this.log,
     })
-    this.approvals = new ApprovalBridge({ store: this.store, events: this.hub, config: this.config, log: this.log })
+    this.approvals = new ApprovalBridge({ store: this.store, events: this.hub, config: this.config, log: this.log, notify: n => this.emitNotification(n) })
+    // Used to deliver a late answer to a timed ask_user_question that already
+    // returned DSH's `pending` result.
+    this.approvals.getUserQuestions = () => this.services('userQuestions')
     sessions = new Sessions({
       services: this.ctx, workspaces: this.ws, store: this.store, config: this.config,
       approvals: this.approvals, hub: this.hub, log: this.log,
@@ -132,6 +159,9 @@ class Runtime {
       transfers: this.transfers, log: this.log,
     })
     this.controlToken = await controlTokenFor(this.ctx, dataDir)
+    // Windows account picture shown on the phone's computer card. Best effort:
+    // tests and non-Windows hosts simply get no avatar (letter fallback).
+    this.hubAvatar = raw.hubAvatar ?? (raw.noAvatar === true ? null : createAccountAvatar())
 
     let lan
     const lanHosts = () => lanAddresses().map(ip => `${ip}:${lan.port}`)
@@ -143,7 +173,8 @@ class Runtime {
     lan = new LanServer({
       config: this.config, store: this.store, devices: this.devices, approvals: this.approvals,
       sessions: this.sessions, workspaceRpc: this.workspaceRpc, workspaces: this.ws,
-      transfers: this.transfers, fileOffers: this.fileOffers, hub: this.hub, log: this.log,
+      transfers: this.transfers, fileOffers: this.fileOffers, hub: this.hub, notifier: this.notifier, log: this.log,
+      avatar: this.hubAvatar,
     })
     this.lan = lan
     this.devices.lanHosts = lanHosts
@@ -173,6 +204,12 @@ class Runtime {
         if (session && typeof session.id === 'string' && event
           && ['agent/inbox/spliced', 'turn/start', 'turn/end', 'user/message'].includes(event.type)) {
           void this.sessions.broadcastQueue(session.id)
+        }
+        // A finished turn triggers an AI-summarised phone notification.
+        if (session && typeof session.id === 'string' && event && event.type === 'turn/end') {
+          const reasonKind = event.data && event.data.reason && typeof event.data.reason === 'object'
+            ? String(event.data.reason.kind || 'completed') : 'completed'
+          void this.notifyTurnEnd(session.id, reasonKind)
         }
       } catch {}
     })
@@ -210,6 +247,87 @@ class Runtime {
   }
 
   _servicesForTest() { return this.ctx }
+
+  /** Queue a short notification for one device, or for every active paired device. */
+  emitNotification({ kind, title, body, sessionId, deviceId } = {}) {
+    try {
+      const active = this.store.data.devices.filter(d => !d.revokedAt && d.generation === this.store.data.authGeneration)
+      const ids = deviceId ? active.filter(d => d.deviceId === deviceId).map(d => d.deviceId) : active.map(d => d.deviceId)
+      if (ids.length) this.notifier.emit(ids, { kind, title, body, sessionId })
+    } catch {}
+  }
+
+  /**
+   * A DSH turn ended: let the default model briefly summarise the last assistant
+   * message (one short sentence), falling back to a trimmed plain extract.
+   */
+  async notifyTurnEnd(sessionId, reasonKind = 'completed') {
+    try {
+      if (this.store.data.devices.filter(d => !d.revokedAt && d.generation === this.store.data.authGeneration).length === 0) return
+      const list = await this.sessions.list({ limit: 200, cursor: null })
+      const row = (list.items || []).find(x => x.sessionId === sessionId)
+      if (!row) return // subagent / hidden sessions never notify the phone
+      const raw = await this.sessions.rawEvents(sessionId)
+      let last = ''
+      for (let i = raw.length - 1; i >= 0; i--) {
+        const ev = raw[i]
+        if (ev.type === 'assistant/message') {
+          const msg = (ev.data && ev.data.message) || ev.data || {}
+          const parts = []
+          for (const b of (Array.isArray(msg.content) ? msg.content : [])) {
+            if (b && b.type === 'text' && typeof b.text === 'string') parts.push(b.text)
+          }
+          last = parts.join('\n').trim()
+          if (last) break
+        }
+        if (ev.type === 'turn/start') break
+      }
+      if (!last) return
+      const title = String(row.title || '会话').slice(0, 60)
+      const prefix = reasonKind === 'aborted' ? '对话已中断' : reasonKind === 'error' ? '对话出错' : '对话已完成'
+      const summary = await this.summarizeText(title, last)
+      this.emitNotification({ kind: 'turn', title: prefix + ' · ' + title, body: summary, sessionId })
+    } catch {}
+  }
+
+  async summarizeText(title, text) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim()
+    const fallback = [...clean.replace(/[#*`>_|]+/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('')
+    try {
+      const llm = this.services('llm')
+      if (!llm || typeof llm.stream !== 'function') return fallback
+      let provider = '', model = ''
+      try {
+        const sel = this.services('agentDefaultModel')?.currentSelection?.()
+        if (sel && typeof sel.provider === 'string' && typeof sel.model === 'string') { provider = sel.provider; model = sel.model }
+      } catch {}
+      if (!provider) {
+        let providers = []
+        try { providers = await llm.listProviders() } catch {}
+        for (const p of (Array.isArray(providers) ? providers : [])) {
+          try {
+            const models = await llm.listModels(p.id)
+            if (Array.isArray(models) && models.length) { provider = p.id; model = models[0].id; break }
+          } catch {}
+        }
+      }
+      if (!provider || !model) return fallback
+      let out = ''
+      const stream = llm.stream({
+        provider, model,
+        system: '你是通知摘要助手。请用简体中文把 AI 助手的回复概括成一句不超过 60 字、最重要的结论或进展；只用纯文本，不要 Markdown、引号或前缀。',
+        messages: [{ role: 'user', content: [{ type: 'text', text: (title ? '会话：' + title + '\n' : '') + clean.slice(0, 4000) }] }],
+        maxTokens: 180, temperature: 0.2, purpose: 'boost-notification-summary',
+      })
+      for await (const chunk of stream) {
+        if (chunk && chunk.type === 'text-delta' && typeof chunk.text === 'string') out += chunk.text
+        if (chunk && (chunk.type === 'finish' || chunk.type === 'error')) break
+        if (out.length > 240) break
+      }
+      const summary = [...out.replace(/\s+/g, ' ').replace(/^["“”'`]+|["“”'`]+$/g, '').trim()].slice(0, 100).join('')
+      return summary || fallback
+    } catch { return fallback }
+  }
 
   _registerWebBridge() {
     const web = this.services('webServer')
@@ -276,6 +394,33 @@ class Runtime {
           sendJson(res, 200, { ok: true, requestId, result: list }, { 'X-Request-Id': requestId })
           return
         }
+        if (sub === '/file-offer/outgoing' && req.method === 'GET') {
+          sendJson(res, 200, { ok: true, requestId, result: {
+            items: this.fileOffers.outgoingPcOffers(),
+            receiving: this.fileOffers.activeReceives(),
+            maxUploadBytes: this.config.maxUploadBytes,
+          } }, { 'X-Request-Id': requestId })
+          return
+        }
+        if (sub === '/file-offer/upload' && req.method === 'POST') {
+          // Raw octet-stream upload from the desktop web UI, streamed directly to
+          // the private outbox; never buffered and never parsed as JSON.
+          const length = Number(req.headers['content-length'])
+          let offer
+          try {
+            offer = await this.fileOffers.offerFromBrowserStream(
+              url.searchParams.get('name') ?? '', req,
+              { contentLength: Number.isSafeInteger(length) ? length : undefined, deviceId: url.searchParams.get('deviceId') ?? '' },
+            )
+          } catch (e) {
+            try { req.resume() } catch {}
+            throw e
+          }
+          if (!res.writableEnded && !res.destroyed) {
+            sendJson(res, 200, { ok: true, requestId, result: offer }, { 'X-Request-Id': requestId })
+          }
+          return
+        }
         let body
         if (req.method === 'POST' || req.method === 'PUT') {
           const chunks = []
@@ -298,6 +443,8 @@ class Runtime {
           result = await this.fileOffers.rejectPc(body ?? {})
         } else if (req.method === 'POST' && sub === '/file-offer/send') {
           result = await this.fileOffers.offerFromPc(body ?? {})
+        } else if (req.method === 'POST' && sub === '/file-offer/cancel') {
+          result = await this.fileOffers.cancelFromPc(body ?? {})
         } else if (req.method === 'POST' && sub === '/file-settings') {
           this.store.data.fileKeepDirectory = body?.keepDirectory === true
           await this.store.save()
