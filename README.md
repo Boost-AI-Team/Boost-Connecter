@@ -4,7 +4,8 @@ Boost Connecter 让手机成为 DeepSeek Harness（DSH）的局域网遥控端�
 
 ## 仓库结构
 
-- [`dsh-plugin/`](dsh-plugin/README.md) — DSH Host 插件 `boost-connecter`（Node ESM，无额外运行时依赖）
+- [`package.json`](package.json) + [`locale/`](locale) — 仓库根目录的 DSH 组合包清单（声明 `dsh.bundle`，入口与展示资源指向 `dsh-plugin/`），因此 GitHub 仓库地址可以直接被 DSH 识别和安装
+- [`dsh-plugin/`](dsh-plugin/README.md) — DSH Host 插件 `boost-connecter` 的实现目录（Node ESM，无额外运行时依赖；该目录自身也保留了一份可独立安装的组合包清单）
 - [`PROTOCOL.md`](PROTOCOL.md) — Boost LAN / 控制面协议规范（当前 **v2.4.0**）
 - [`HANDOFF-ANDROID.md`](HANDOFF-ANDROID.md) — 与 Android 端的对接、变更记录和交接说明
 - `logo.svg` — Boost 标志
@@ -25,7 +26,7 @@ Android 客户端仓库：[Boost-AI-Team/Boost-Android](https://github.com/Boost
 
 ## 快速开始
 
-1. 将 `dsh-plugin` 作为本地 DSH 插件包安装并在 DSH 设置中启用 `boost-connecter`。
+1. 在 DSH 的 **插件 → 添加插件** 中填入本仓库地址 `github:Boost-AI-Team/Boost-Connecter` 安装（会读取仓库根目录的 `package.json` 中的 `dsh.bundle` 声明）；也可以直接安装本地仓库根目录，或安装 `dsh-plugin` 子目录。安装后在 DSH 设置中启用 `boost-connecter`。
 2. 确认电脑与手机在同一可信局域网；DSH 监听 LAN 数据面 `0.0.0.0:18396`，控制面仅监听 `127.0.0.1:28814`。
 3. 在 Android 客户端首页点击右上角 `+`，选择配对方式。
 4. 详细说明与限制见 [`dsh-plugin/README.md`](dsh-plugin/README.md) 与 [`PROTOCOL.md`](PROTOCOL.md)。
@@ -33,9 +34,10 @@ Android 客户端仓库：[Boost-AI-Team/Boost-Android](https://github.com/Boost
 ## 测试
 
 ```powershell
-cd dsh-plugin
-node --test test/*.test.mjs
+npm test
 ```
+
+（也可以在 `dsh-plugin` 目录运行 `node --test test/*.test.mjs`；测试会校验仓库根目录与 `dsh-plugin` 两份组合包清单都可安装且保持一致。）
 
 公开仓库不包含任何真实配对 Token、控制凭据或用户数据。
 

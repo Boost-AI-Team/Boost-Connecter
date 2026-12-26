@@ -1,0 +1,40 @@
+{
+  "name": "boost-connecter",
+  "version": "2.4.0",
+  "private": true,
+  "description": "LAN control plane for DeepSeek Harness: pair an Android device, chat with sessions, approve tool calls and transfer workspace files over a trusted private network.",
+  "type": "module",
+  "main": "./dsh-plugin/index.js",
+  "exports": {
+    ".": "./dsh-plugin/index.js",
+    "./client": "./dsh-plugin/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./dsh-plugin/icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dsh-plugin",
+    "locale"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./dsh-plugin/cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.5"
+  },
+  "scripts": {
+    "test": "node --test dsh-plugin/test/*.test.mjs",
+    "check": "node --check dsh-plugin/index.js && node --check dsh-plugin/client.js && node --check dsh-plugin/src/lan.js && node --check dsh-plugin/src/control.js"
+  },
+  "license": "MIT"
+}

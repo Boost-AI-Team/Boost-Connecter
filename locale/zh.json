@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Boost Connecter",
+    "description": "在可信私有局域网中配对你的 Android 设备，查看 DSH 会话、发送消息、审批工具调用并传输工作区文件。仅使用明文 HTTP，请勿端口转发或在公共 Wi-Fi 使用。",
+    "detail": "dsh-plugin/docs/DETAIL.md"
+  }
+}

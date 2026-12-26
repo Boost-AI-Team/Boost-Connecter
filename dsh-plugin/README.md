@@ -4,7 +4,7 @@ This directory is the Host/Client bundle implementing the DSH side of [the proje
 
 ## Install
 
-Install this directory as a local DSH bundle (Plugins → Add plugin, or the `plugin_manager` tool with this directory). The bundle inserts one Host plugin, `boost-connecter`, and one Client contribution, which adds a **Boost Connecter** page to Settings.
+The repository is directly installable as a DSH bundle: install `github:Boost-AI-Team/Boost-Connecter` (Plugins → Add plugin), or install either the repository root or this `dsh-plugin` directory as a local bundle (or use the `plugin_manager` tool with that directory). The root `package.json` declares `dsh.bundle` and forwards its entry points, locales and docs to this directory, so Git installs resolve a valid bundle instead of failing with "declares no bundle". The bundle inserts one Host plugin, `boost-connecter`, and one Client contribution, which adds a **Boost Connecter** page to Settings.
 
 Optional Host config:
 
